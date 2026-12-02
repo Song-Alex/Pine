@@ -51,7 +51,7 @@
   const DEF_SET = { unit: 'ml', theme: 'auto', flex: true, staples: true, brands: true, age: false };
   let store;
   try { store = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { store = {}; }
-  store = Object.assign({ favs: [], notes: {}, rate: {}, made: {}, hist: [], bar: [], mine: [], party: [] }, store);
+  store = Object.assign({ favs: [], notes: {}, rate: {}, made: {}, hist: [], bar: [], mine: [], party: [], tried: {} }, store);
   store.set = Object.assign({}, DEF_SET, store.set || {});
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { toast('存储空间不可用，本次修改不会被保存'); } };
 
@@ -197,40 +197,79 @@
       const strength = a.abv < 0.5 ? 'zero' : a.abv < 12 ? 'low' : a.abv < 22 ? 'medium' : 'strong';
       const ids = new Set(r.ings.map(x => x.i));
       const text = [r.zh, r.en, r.by, ...r.ings.map(x => ingName(x.i) + ' ' + (x.raw || '')), r.garnish].join(' ').toLowerCase();
-      META.set(r.id, { a, bases, strength, tags: inferTags(r, a), color: colorOf(r), ids, text });
+      const tags = inferTags(r, a);
+      META.set(r.id, { a, bases, strength, tags, color: colorOf(r), ids, text, allergens: allergensOf(r), occ: occasionsOf(r, a, tags, strength) });
     }
+  }
+  // 过敏原：按材料及原料名/自制做法文字判断（奶洗工艺也会残留乳成分）
+  const ALLERGEN_L = { egg: '蛋', dairy: '乳制品', nuts: '坚果', caffeine: '咖啡因' };
+  const TRY_L = { want: '想试', liked: '喜欢', disliked: '不喜欢', none: '还没试过' };
+  function allergensOf(r) {
+    const ids = r.ings.map(x => x.i);
+    const txt = r.ings.map(x => x.raw || '').join(' ') + ' ' + (r.preps || []).map(p => p.name + p.how).join(' ');
+    const out = new Set();
+    if (ids.some(i => ['egg_white', 'egg_yolk', 'egg'].includes(i)) || /蛋/.test(txt)) out.add('egg');
+    if (ids.some(i => ['cream', 'milk', 'yogurt', 'irish_cream'].includes(i)) || /牛奶|奶油|酸奶|乳清|奶酪|芝士|黄油|酥油|奶洗|奶泡|milk|cream|yogurt/i.test(txt)) out.add('dairy');
+    if (ids.some(i => ['orgeat', 'hazelnut_liqueur'].includes(i)) || /杏仁|榛子|花生|核桃|开心果|夏威夷果|碧根果|松子|almond|hazelnut|peanut/i.test(txt)) out.add('nuts');
+    if (ids.some(i => ['espresso', 'coffee', 'coffee_liqueur', 'tea'].includes(i)) || /咖啡|茶/.test(txt)) out.add('caffeine');
+    return [...out];
+  }
+  // 场合与季节（按风味、酒精度与酒系推断）
+  const OCC_L = { aperitif: '餐前开胃', digestif: '餐后', nightcap: '睡前', brunch: '早午餐', party: '派对', summer: '夏日', winter: '冬日' };
+  function occasionsOf(r, a, tags, strength) {
+    const o = new Set(), f = r.family, ids = r.ings.map(x => x.i);
+    if (strength !== 'zero' && a.abv < 20 && !tags.includes('creamy') && (tags.includes('bitter') || tags.includes('dry') || ['spritz', 'negroni', 'martini'].includes(f))) o.add('aperitif');
+    if (strength !== 'zero' && (['flip', 'duo'].includes(f) || tags.includes('coffee') || tags.includes('nutty') || (tags.includes('herbal') && a.abv > 20 && !tags.includes('sour')))) o.add('digestif');
+    if (a.abv >= 24 && ['oldfashioned', 'martini', 'duo'].includes(f) && !tags.includes('fresh')) o.add('nightcap');
+    if ((ids.includes('sparkling_wine') && ids.some(i => ['orange_juice', 'peach_juice', 'grapefruit_juice'].includes(i))) || ids.includes('tomato_juice')) o.add('brunch');
+    if (['highball', 'fizz', 'tiki', 'spritz', 'punch', 'mule'].includes(f) && a.abv < 16) o.add('party');
+    if (!tags.includes('hot') && (tags.includes('fresh') || r.ice === 'crushed' || f === 'tiki' || (tags.includes('sour') && tags.includes('fruity')))) o.add('summer');
+    if (tags.includes('hot') || (tags.includes('spicy') && (tags.includes('creamy') || a.abv > 22)) || (tags.includes('creamy') && f === 'flip')) o.add('winter');
+    return [...o];
   }
   const M = r => META.get(r.id);
 
   // ---------------------------------------------------------------- 吧台匹配
   let BAR = new Set(store.bar);
-  function ingStatus(x) {
-    const g = ING[x.i] || ING.other;
-    if (x.opt) return 'skip';
-    if (store.set.staples && (g.staple || ['water', 'salt', 'pepper'].includes(x.i))) return 'ok';
-    if (BAR.has(x.i) || (EQUIV[x.i] && BAR.has(EQUIV[x.i]))) return 'ok';
-    if (desc(x.i).some(d => BAR.has(d))) return 'ok';
-    const up = anc(x.i);
-    if (up.some(a => BAR.has(a))) return g.strict ? (store.set.flex ? 'sub' : 'miss') : 'ok';
-    if (store.set.flex) {
-      if ((x.alts || []).some(a => BAR.has(a))) return 'sub';
-      if (!g.strict && g.parent && desc(g.parent).some(d => BAR.has(d) && !ING[d].strict)) return 'sub';
+  // 替代宽容度：strict 只认同一材料及其细分/大类；common 允许同类替代；loose 再放宽到同一大家族（如黑麦↔苏格兰）
+  if (!store.set.tol) store.set.tol = store.set.flex === false ? 'strict' : 'common';
+  const TOL_L = { strict: '严格', common: '常见替代', loose: '宽松' };
+  function ingMatch(x) {
+    const g = ING[x.i] || ING.other, tol = store.set.tol;
+    if (x.opt) return { s: 'skip' };
+    if (store.set.staples && (g.staple || ['water', 'salt', 'pepper'].includes(x.i))) return { s: 'ok' };
+    if (BAR.has(x.i)) return { s: 'ok' };
+    if (EQUIV[x.i] && BAR.has(EQUIV[x.i])) return { s: 'ok', by: EQUIV[x.i] };
+    const d = desc(x.i).find(k => BAR.has(k)); if (d) return { s: 'ok', by: d };
+    const a = anc(x.i).find(k => BAR.has(k));
+    if (a) return g.strict ? (tol === 'strict' ? { s: 'miss' } : { s: 'sub', by: a }) : { s: 'ok', by: a };
+    if (tol === 'strict') return { s: 'miss' };
+    const alt = (x.alts || []).find(k => BAR.has(k)); if (alt) return { s: 'sub', by: alt };
+    if (g.parent && (!g.strict || tol === 'loose')) {
+      const sib = desc(g.parent).find(k => BAR.has(k) && (tol === 'loose' || !ING[k].strict)); if (sib) return { s: 'sub', by: sib };
     }
-    return 'miss';
+    if (tol === 'loose') {
+      const top = [x.i, ...anc(x.i)].pop();
+      const fam = desc(top).find(k => BAR.has(k)); if (fam) return { s: 'sub', by: fam };
+    }
+    return { s: 'miss' };
   }
+  const ingStatus = x => ingMatch(x).s;
   function barCheck(r) {
-    const miss = [], sub = [];
-    for (const x of r.ings) { const s = ingStatus(x); if (s === 'miss') miss.push(x.i); else if (s === 'sub') sub.push(x.i); }
-    return { miss: uniq(miss), sub: uniq(sub) };
+    const miss = [], sub = [], pairs = [];
+    for (const x of r.ings) { const m = ingMatch(x); if (m.s === 'miss') miss.push(x.i); else if (m.s === 'sub') { sub.push(x.i); pairs.push([m.by, x.i]); } }
+    return { miss: uniq(miss), sub: uniq(sub), pairs };
   }
+  const subText = c => c.pairs.map(([by, i]) => `用${ingName(by)}代替${ingName(i)}`).join('；');
   function barSummary() {
-    const can = [], one = [], two = [], buy = {};
-    if (!BAR.size) return { can, one, two, buy: [] };
+    const can = [], one = [], two = [], buy = {}, near = [];
+    if (!BAR.size) return { can, one, two, buy: [], near };
     for (const r of ALL) {
       const c = barCheck(r);
       if (!c.miss.length) can.push(r); else if (c.miss.length === 1) { one.push(r); buy[c.miss[0]] = (buy[c.miss[0]] || 0) + 1; } else if (c.miss.length === 2) two.push(r);
+      if (c.miss.length && c.miss.length <= 3) { near.push(c.miss); c.miss.forEach(i => { buy[i] = buy[i] || 0; }); }
     }
-    return { can, one, two, buy: Object.entries(buy).sort((a, b) => b[1] - a[1]).slice(0, 10) };
+    return { can, one, two, near, buy: Object.entries(buy).sort((a, b) => b[1] - a[1]).slice(0, 12) };
   }
 
   // ---------------------------------------------------------------- 用量显示
@@ -394,7 +433,7 @@
 
   // ================================================================= 找酒（筛选）
   const F = newFilter();
-  function newFilter() { return { q: '', base: new Set(), baseAll: false, src: new Set(), method: new Set(), fin: new Set(), fout: new Set(), glass: new Set(), fam: new Set(), str: new Set(), ingIn: [], ingOut: [], abvMin: 0, abvMax: 45, can: false, noPrep: false, fav: false, smart: '', sort: 'def' }; }
+  function newFilter() { return { q: '', base: new Set(), baseAll: false, src: new Set(), method: new Set(), fin: new Set(), fout: new Set(), glass: new Set(), fam: new Set(), str: new Set(), ingIn: [], ingOut: [], abvMin: 0, abvMax: 45, can: false, noPrep: false, fav: false, smart: '', sort: 'def', occ: new Set(), noAlg: new Set(), tried: '' }; }
   function applyQuery(q) {
     if (!Object.keys(q).length || q.focus) return;
     Object.assign(F, newFilter());
@@ -409,6 +448,8 @@
     if (q.smart) F.smart = q.smart;
     if (q.q) F.q = q.q;
     if (q.fav) F.fav = true;
+    if (q.occ) F.occ.add(q.occ);
+    if (q.tried) F.tried = q.tried;
   }
   function matchIng(m, id) { return m.ids.has(id) || desc(id).some(d => m.ids.has(d)); }
   function runFilter() {
@@ -430,6 +471,9 @@
       if (F.ingOut.some(id => matchIng(m, id))) continue;
       if (F.noPrep && r.ings.some(x => x.prep)) continue;
       if (F.fav && !store.favs.includes(r.id)) continue;
+      if (F.occ.size && ![...F.occ].some(o => m.occ.includes(o))) continue;
+      if (F.noAlg.size && m.allergens.some(x => F.noAlg.has(x))) continue;
+      if (F.tried && (F.tried === 'none' ? store.tried[r.id] : store.tried[r.id] !== F.tried)) continue;
       if (F.can && barCheck(r).miss.length) continue;
       if (F.smart === 'easy' && (r.ings.filter(x => !x.opt).length > 4 || r.ings.some(x => x.prep) || r.batch)) continue;
       if (F.smart === 'zero' && m.strength !== 'zero') continue;
@@ -479,6 +523,9 @@
     if (F.can) c.push(['can', '', '吧台能调']);
     if (F.noPrep) c.push(['noPrep', '', '无需自制']);
     if (F.fav) c.push(['fav', '', '我的收藏']);
+    F.occ.forEach(v => c.push(['occ', v, OCC_L[v]]));
+    F.noAlg.forEach(v => c.push(['noAlg', v, '不含' + ALLERGEN_L[v]]));
+    if (F.tried) c.push(['tried', '', TRY_L[F.tried]]);
     if (F.smart) c.push(['smart', '', { easy: '新手入门', zero: '无酒精', hot: '热饮', fresh: '清爽气泡', aperitif: '餐前开胃', dessert: '餐后甜点' }[F.smart]]);
     return c;
   }
@@ -540,6 +587,9 @@
         <label class="search">${ic('find')}<input id="ingQ" placeholder="输入材料，如 青柠、金巴利、薄荷"></label>
         <div class="chips" id="ingSug" style="margin-top:8px"></div>
         <div class="chips" id="ingSel" style="margin-top:8px"></div></div>
+      <div class="fgroup"><h4>场合 / 季节</h4><div class="chips">${chipSet('occ', Object.entries(OCC_L))}</div></div>
+      <div class="fgroup"><h4>不含过敏原 <small>按材料与做法判断，仅供参考</small></h4><div class="chips">${chipSet('noAlg', Object.entries(ALLERGEN_L))}</div></div>
+      <div class="fgroup"><h4>我的尝试</h4><div class="chips">${Object.entries(TRY_L).map(([k, v]) => `<button class="chip ${F.tried === k ? 'on' : ''}" data-tried="${k}">${v}</button>`).join('')}</div></div>
       <div class="fgroup"><h4>载杯</h4><div class="chips">${chipSet('glass', usedGlass.map(g => [g, glassL(g)]))}</div></div>
       <div class="fgroup"><h4>酒系 / 配方骨架</h4><div class="chips">${chipSet('fam', D.families.map(f => [f.id, f.zh]))}</div></div>
       <div class="fgroup"><h4>来源</h4><div class="chips">${chipSet('src', Object.entries(SRC_L).filter(([k]) => ALL.some(r => r.src === k)))}</div></div>
@@ -554,6 +604,7 @@
       if (b.dataset.fk) { const set = F[b.dataset.fk], v = b.dataset.fv; set.has(v) ? set.delete(v) : set.add(v); b.classList.toggle('on'); }
       if (b.dataset.flv) { const k = b.dataset.flv; if (F.fin.has(k)) { F.fin.delete(k); F.fout.add(k); b.className = 'chip no'; } else if (F.fout.has(k)) { F.fout.delete(k); b.className = 'chip'; } else { F.fin.add(k); b.className = 'chip on'; } }
       if (b.dataset.tog) { F[b.dataset.tog] = !F[b.dataset.tog]; b.classList.toggle('on'); }
+      if (b.dataset.tried) { F.tried = F.tried === b.dataset.tried ? '' : b.dataset.tried; $$('[data-tried]', s).forEach(x => x.classList.toggle('on', x.dataset.tried === F.tried)); }
       if (b.dataset.ing) { const [mode, id] = b.dataset.ing.split(':'); const L = mode === 'in' ? F.ingIn : F.ingOut; if (!L.includes(id)) L.push(id); $('#ingQ', s).value = ''; $('#ingSug', s).innerHTML = ''; drawSel(); }
       if (b.dataset.rmIng) { const [mode, id] = b.dataset.rmIng.split(':'); const L = mode === 'in' ? F.ingIn : F.ingOut; L.splice(L.indexOf(id), 1); drawSel(); }
       upd();
@@ -589,14 +640,14 @@
     const made = store.made[id] || 0;
     const rate = store.rate[id] || 0;
     const ingRows = r.ings.map((x, k) => {
-      const st = bc ? ingStatus(x) : 'none';
+      const mt = bc ? ingMatch(x) : { s: 'none' }, st = mt.s;
       const g = ING[x.i] || ING.other;
       const showRaw = store.set.brands && x.raw && x.raw.replace(/\s/g, '') !== g.zh;
       const sw = swaps(x.i, x.alts).length;
       return `<li><span class="st ${st === 'skip' ? 'none' : st}" title="${{ ok: '吧台有', sub: '可用替代', miss: '缺少', skip: '可选', none: '' }[st]}"></span>
         <span class="amt">${amtText(x, serv)}</span>
         <button class="nm" data-act="ing" data-id="${x.i}" style="text-align:left"><b>${esc(g.zh)}</b>${x.opt ? ' <span class="tag">可选</span>' : ''}${x.prep ? ' <span class="tag gold">自制</span>' : ''}${x.note ? ` <span class="tag">${esc(x.note)}</span>` : ''}
-        ${showRaw ? `<span class="raw">原配方：${esc(x.raw)}</span>` : ''}</button>
+        ${showRaw ? `<span class="raw">原配方：${esc(x.raw)}</span>` : ''}${st === 'sub' && mt.by ? `<span class="raw" style="color:var(--warn)">吧台：用${esc(ingName(mt.by))}代替</span>` : ''}</button>
         ${sw ? `<button class="swap" data-act="swaps" data-k="${k}">替换</button>` : ''}</li>`;
     }).join('');
     const versions = (r.versions || []).map(v => BY[v]).filter(Boolean);
@@ -616,7 +667,9 @@
         <div class="stat"><b>${(glassL(r.glass) || '—').split('/')[0]}</b><span>载杯</span></div>
         <div class="stat"><b>${fam ? fam.zh.split(' ')[0] : '—'}</b><span>酒系</span></div></div>
       <div class="actions"><button class="btn primary" data-act="stepmode">${ic('play')}开始调制</button><button class="btn" data-act="lab" data-id="${esc(id)}">${ic('flask')}调整配方</button><button class="btn" data-act="made" data-id="${esc(id)}">${ic('check')}调过${made ? ' ' + made : ''}</button></div>
-      <div class="chips" style="margin-bottom:12px">${m.bases.map(b => `<a class="chip sm" href="#/search?base=${b}">${BASE_L[b]}</a>`).join('')}${m.tags.map(t => `<a class="chip sm" href="#/search?flavor=${t}">${FLAVOR_L[t] || t}</a>`).join('')}</div>
+      <div class="seg block-seg" style="margin-bottom:12px">${['want', 'liked', 'disliked'].map(k => `<button class="${store.tried[id] === k ? 'on' : ''}" data-act="try" data-id="${esc(id)}" data-v="${k}">${{ want: '☆ 想试', liked: '♥ 喜欢', disliked: '✕ 不喜欢' }[k]}</button>`).join('')}</div>
+      <div class="chips" style="margin-bottom:12px">${m.bases.map(b => `<a class="chip sm" href="#/search?base=${b}">${BASE_L[b]}</a>`).join('')}${m.tags.map(t => `<a class="chip sm" href="#/search?flavor=${t}">${FLAVOR_L[t] || t}</a>`).join('')}${m.occ.map(o => `<a class="chip sm" href="#/search?occ=${o}">${OCC_L[o]}</a>`).join('')}</div>
+      ${m.allergens.length ? `<p class="small" style="margin:-4px 0 12px;color:var(--warn)">⚠ 含${m.allergens.map(x => ALLERGEN_L[x]).join('、')}（按材料与做法判断，仅供参考）</p>` : ''}
       ${r.batch ? `<div class="card small">这是<b>批量预调</b>配方（表中为整批用量）${r.serve ? `，出品时每杯取 <b>${r.serve}ml</b>` : ''}。下方可按比例缩放。</div>` : ''}
       <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h3 style="margin:0">材料</h3>
         <div class="serv"><div class="stepper"><button data-act="serv" data-d="-1">−</button><span>${serv}${r.batch ? '×' : '杯'}</span><button data-act="serv" data-d="1">+</button></div>
@@ -635,7 +688,7 @@
         ${steps.auto ? '<p class="faint" style="margin:4px 0 0">步骤根据调制方法自动生成，仅供参考。</p>' : ''}</div>
       ${(r.preps || []).length ? `<div class="card"><h3>自制材料</h3>${r.preps.map(p => `<div class="prep"><b>${esc(p.name)}</b><p>${esc(p.how)}</p></div>`).join('')}</div>` : ''}
       <div class="card"><h3>风味</h3>${profileHtml(m.a)}</div>
-      ${r.story ? `<div class="card"><h3>故事</h3><p class="story" style="margin:0">${esc(r.story)}</p></div>` : ''}
+      ${r.story ? `<div class="card"><h3>故事</h3><p class="story" style="margin:0">${esc(r.story)}</p>${refLinks(r.refs)}</div>` : ''}
       ${(r.variants || []).length || versions.length || kids.length || parent || related.length ? `<div class="card"><h3>变化与改编</h3>
         ${versions.map(v => `<a class="var-item" href="#/r/${v.id}"><b>另一版本 ›</b><p>${esc(v.ings.map(x => ingName(x.i) + ' ' + amtText(x)).join('、'))}</p></a>`).join('')}
         ${parent ? `<a class="var-item" href="#/r/${parent.id}"><b>原版：${esc(parent.zh)} ›</b></a>` : ''}
@@ -650,10 +703,16 @@
         ${r.src === 'mine' ? `<button class="btn sm" data-act="lab" data-id="${esc(id)}" data-edit="1">${ic('edit')}编辑</button><button class="btn sm" data-act="del-mine" data-id="${esc(id)}">${ic('trash')}删除</button>` : ''}</div></div>
       ${sim.length ? `<div class="sec-title"><h2>相似的酒</h2></div><div class="list">${sim.map(x => card(x)).join('')}</div>` : ''}`;
   }, 'find');
+  // 热量：酒精 7 kcal/g；糖按“单糖浆当量”折算（1ml 单糖浆约含 0.62g 糖，4 kcal/g）
+  const kcal = a => a.alc * 0.789 * 7 + a.sweet * a.vol / 100 * 0.62 * 4;
+  function refLinks(refs) {
+    if (!refs || !refs.length) return '';
+    return `<p class="refs">资料来源：${refs.map((u, k) => { let h = u; try { h = new URL(u).hostname.replace(/^www\./, ''); } catch (e) { } return `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(h)}</a>`; }).join('、')}</p>`;
+  }
   function profileHtml(a) {
     const row = (l, v, max, cls) => `<span>${l}</span><div class="meter ${cls}"><i style="width:${Math.min(100, v / max * 100)}%"></i></div><span class="faint">${Math.round(Math.min(100, v / max * 100))}</span>`;
     return `<div class="prof">${row('甜', a.sweet, 32, '')}${row('酸', a.sour, 32, 'sour')}${row('苦', a.bitter, 22, 'bitter')}${row('烈', a.abv, 40, 'strong')}</div>
-      <p class="faint" style="margin:8px 0 0">按材料估算：单杯约 ${Math.round(a.vol * (1 + a.dil))}ml（含化水），纯酒精约 ${fmt(a.alc * 0.789)}g。</p>`;
+      <p class="faint" style="margin:8px 0 0">按材料估算：单杯约 ${Math.round(a.vol * (1 + a.dil))}ml（含化水），纯酒精约 ${fmt(a.alc * 0.789)}g，约 ${fmt(a.alc * 0.789 / 10)} 个标准饮酒单位（10g/单位），热量约 ${Math.round(kcal(a))} 千卡。</p>`;
   }
   function similar(r) {
     const m = M(r), skip = new Set([r.id, ...(r.versions || [])]);
@@ -778,6 +837,14 @@
     '专业吧台': ['london_dry_gin', 'old_tom_gin', 'sloe_gin', 'vodka', 'white_rum', 'aged_rum', 'dark_rum', 'gold_rum', 'blanco_tequila', 'mezcal', 'bourbon', 'rye', 'scotch', 'peated_scotch', 'cognac', 'pisco', 'triple_sec', 'curacao', 'maraschino', 'apricot_liqueur', 'amaretto', 'coffee_liqueur', 'white_cacao', 'chartreuse_green', 'chartreuse_yellow', 'benedictine', 'drambuie', 'elderflower', 'violette', 'campari', 'aperol', 'fernet', 'montenegro', 'sweet_vermouth', 'dry_vermouth', 'lillet_blanc', 'fino_sherry', 'absinthe', 'angostura', 'orange_bitters', 'peychauds', 'simple_syrup', 'honey_syrup', 'agave_syrup', 'grenadine', 'orgeat', 'lemon_juice', 'lime_juice', 'orange_juice', 'grapefruit_juice', 'pineapple_juice', 'cranberry_juice', 'egg_white', 'cream', 'milk', 'soda', 'tonic', 'ginger_beer', 'cola', 'mint', 'sparkling_wine', 'espresso'],
   };
   let barView = 'can';
+  const BUYSEL = new Set();
+  let LAST_NEAR = [];
+  function comboText(near) {
+    LAST_NEAR = near;
+    if (!BUYSEL.size) return '';
+    const n = near.filter(miss => miss.every(i => BUYSEL.has(i))).length;
+    return `同时买这 ${BUYSEL.size} 样（${[...BUYSEL].map(ingName).join('、')}），可新解锁 ${n} 款`;
+  }
   route(/^\/bar$/, (_, q) => {
     if (q.v) barView = q.v;
     const bs = barSummary();
@@ -790,8 +857,9 @@
         <a href="#/bar?v=can" class="${barView === 'can' ? 'on' : ''}"><b>${bs.can.length}</b><span>现在就能调</span></a>
         <a href="#/bar?v=one" class="${barView === 'one' ? 'on' : ''}"><b>${bs.one.length}</b><span>只差 1 样</span></a>
         <a href="#/bar?v=two" class="${barView === 'two' ? 'on' : ''}"><b>${bs.two.length}</b><span>只差 2 样</span></a></div>
-        ${bs.buy.length ? `<div class="card"><h3>${ic('cart')} 采购建议</h3><p class="faint" style="margin:-4px 0 6px">再买一样，能多解锁的酒款数</p>${bs.buy.slice(0, 5).map(([id, n]) => `<div class="buy"><span class="n">+${n}</span><button class="grow" style="text-align:left" data-act="ing" data-id="${id}"><b>${ingName(id)}</b><br><span class="faint">${(ING[id].brands || []).slice(0, 2).join(' / ') || CAT_L[ING[id].cat]}</span></button><button class="btn sm" data-act="bar-tog" data-id="${id}">已买</button></div>`).join('')}</div>` : ''}
-        <div class="list">${list.slice(0, 60).map(r => { const c = barCheck(r); return card(r, c.miss.length ? `<div class="miss">缺：${c.miss.map(ingName).join('、')}</div>` : c.sub.length ? `<div class="miss" style="color:var(--pine)">用同类替代：${c.sub.map(ingName).join('、')}</div>` : ''); }).join('') || '<div class="empty">这一栏暂时没有酒款</div>'}</div>` :
+        ${bs.buy.length ? `<div class="card"><h3>${ic('cart')} 采购建议</h3><p class="faint" style="margin:-4px 0 6px">数字 = 只买这一样能新解锁的酒款；勾选多样，看组合能解锁多少</p>${bs.buy.slice(0, 8).map(([id, n]) => `<div class="buy"><button class="n ${BUYSEL.has(id) ? 'sel' : ''}" data-act="buy-sel" data-id="${id}" data-n="+${n}">${BUYSEL.has(id) ? '✓' : '+' + n}</button><button class="grow" style="text-align:left" data-act="ing" data-id="${id}"><b>${ingName(id)}</b><br><span class="faint">${(ING[id].brands || []).slice(0, 2).join(' / ') || CAT_L[ING[id].cat]}</span></button><button class="btn sm" data-act="bar-tog" data-id="${id}">已买</button></div>`).join('')}
+          <p class="small" id="buyCombo" style="margin:8px 0 0;color:var(--gold2)">${comboText(bs.near)}</p></div>` : ''}
+        <div class="list">${list.slice(0, 60).map(r => { const c = barCheck(r); return card(r, c.miss.length ? `<div class="miss">缺：${c.miss.map(ingName).join('、')}</div>` : c.sub.length ? `<div class="miss" style="color:var(--pine)">${esc(subText(c))}</div>` : ''); }).join('') || '<div class="empty">这一栏暂时没有酒款</div>'}</div>` :
         `<div class="card"><h3>先告诉 Pine 你有什么</h3><p class="muted" style="margin:0 0 10px">勾选你拥有的酒和材料。选“金酒”这样的大类，所有用金酒的配方都算你能调；品牌只是参考，不影响匹配。</p>
         <div class="row wrap">${Object.keys(PRESETS).map(k => `<button class="btn sm" data-act="preset" data-k="${k}">一键导入：${k}</button>`).join('')}</div></div>`) +
       `<div class="sec-title"><h2>库存</h2><span class="row"><button data-act="bar-clear">清空</button></span></div>
@@ -802,7 +870,8 @@
           `<button class="chip ${BAR.has(x.id) ? 'on' : ''} ${x.parent && ING[x.parent].cat === c ? 'child' : ''}" data-act="bar-chip" data-id="${x.id}" data-bar-item="${esc([x.zh, x.en, ...(x.aliases || []), ...(x.brands || [])].join(' ').toLowerCase())}">${x.zh}</button>`).join('')}</div></details>`;
       }).join('')}</div>
       <div class="card"><h3>匹配方式</h3>
-        <label class="row" style="justify-content:space-between;padding:6px 0"><span>允许同类替代<br><span class="faint">如没有波本时用黑麦，青柠汁与柠檬汁互替</span></span><input type="checkbox" data-set="flex" ${store.set.flex ? 'checked' : ''}></label>
+        <div style="padding:6px 0"><div class="row" style="justify-content:space-between"><span>替代宽容度</span><div class="seg">${Object.entries(TOL_L).map(([k, v]) => `<button class="${store.set.tol === k ? 'on' : ''}" data-act="tol" data-v="${k}">${v}</button>`).join('')}</div></div>
+          <p class="faint" style="margin:6px 0 0">${{ strict: '只认同一种材料（有“金酒”大类也算有伦敦干金），不做替代。', common: '允许常见替代：波本↔黑麦、青柠汁↔柠檬汁、配方注明的替代品。风味独特的材料（如查特、梅斯卡尔）不替代。', loose: '尽量能调：同一大家族都可互替，如用苏格兰威士忌代替黑麦、用梅斯卡尔代替龙舌兰。' }[store.set.tol]}</p></div>
         <label class="row" style="justify-content:space-between;padding:6px 0"><span>常备材料视为已有<br><span class="faint">水、糖、单糖浆、盐、苏打水、黑胡椒</span></span><input type="checkbox" data-set="staples" ${store.set.staples ? 'checked' : ''}></label></div>`;
   }, 'bar');
 
@@ -951,6 +1020,7 @@
     return (list || []).map(en => { const r = recipeByEn(en); return r ? `<a class="chip sm" href="#/r/${encodeURIComponent(r.id)}">${esc(r.zh)} <span class="faint">${esc(r.en)}</span></a>` : `<a class="chip sm" href="#/search?q=${encodeURIComponent(en)}">${esc(en)}</a>`; }).join('');
   }
   function spiritOf(ingId) { return SP.find(s => (s.ingIds || []).includes(ingId) || (s.ingIds || []).some(i => anc(ingId).includes(i))); }
+  const shortYear = f => { const m = String(f || '').match(/(约\s*)?\d{3,4}(\s*年代)?/); return m ? m[0].replace(/\s/g, '') : ''; };
   const brandKey = b => [b.zh, b.en, b.country, b.region, b.owner, b.founder, b.style, b.distillery, ...(b.products || [])].join(' ').toLowerCase();
   route(/^\/spirits$/, (_, q) => {
     if (!SP.length) return topbar('基酒', false) + '<div class="empty">基酒资料尚未加载</div>';
@@ -964,7 +1034,7 @@
         SP.forEach(s => (s.brands || []).forEach((b, k) => { if (brandKey(b).includes(t)) hits.push([s, b, k]); }));
         SP.forEach(s => (s.styles || []).forEach(st => { if ([st.zh, st.en, st.def].join(' ').toLowerCase().includes(t)) hits.push([s, null, st]); }));
         box.innerHTML = hits.length ? `<div class="card" style="padding:4px 14px">${hits.slice(0, 40).map(([s, b, k]) => b
-          ? `<button class="ing-item" data-act="brand" data-s="${s.id}" data-k="${k}"><span><b>${esc(b.zh || b.en)}</b> <span class="faint">${esc(b.en && b.zh ? b.en : '')}</span><br><span class="faint">${esc([s.zh, b.style, b.country].filter(Boolean).join(' · '))}</span></span><span class="faint">${esc(b.founded || '')}</span></button>`
+          ? `<button class="ing-item" data-act="brand" data-s="${s.id}" data-k="${k}"><span><b>${esc(b.zh || b.en)}</b> <span class="faint">${esc(b.en && b.zh ? b.en : '')}</span><br><span class="faint">${esc([s.zh, b.style, b.country].filter(Boolean).join(' · '))}</span></span><span class="faint" style="flex:none">${esc(shortYear(b.founded))}</span></button>`
           : `<a class="ing-item" href="#/spirits/${s.id}#styles"><span><b>${esc(k.zh)}</b> <span class="faint">${esc(k.en || '')}</span><br><span class="faint">${esc(s.zh)} · 种类</span></span></a>`).join('')}</div>` : '<p class="faint">没有找到</p>';
       };
     });
@@ -974,7 +1044,15 @@
       <div id="spHits" style="margin-top:10px"></div>
       <div class="sp-grid">${SP.map(s => `<a class="sp-card" href="#/spirits/${s.id}" style="background:${grad(spColor(s))}">
         <b class="serif">${esc(s.zh)}</b><i>${esc(s.en)}</i><span>${esc(s.tagline || '')}</span>
-        <em>${(s.brands || []).length} 个品牌 · ${(s.styles || []).length} 种风格</em></a>`).join('')}</div>`;
+        <em>${(s.brands || []).length} 个品牌 · ${(s.styles || []).length} 种风格</em></a>`).join('')}</div>
+      ${TOPICS.length ? `<div class="sec-title"><h2>专题</h2></div><div class="list">${TOPICS.map(t => `<a class="rc" href="#/topic/${t.id}"><div class="sw" style="background:${grad('#8a5a2b')};display:grid;place-items:center;color:#fff">${ic('barrel')}</div><div class="grow"><div class="t"><b>${esc(t.zh)}</b></div><div class="ings">${esc((t.summary || '').slice(0, 40))}…</div></div></a>`).join('')}</div>` : ''}`;
+  }, 'spirits');
+  const TOPICS = window.PINE_TOPICS || [];
+  route(/^\/topic\/(\w+)$/, ([id]) => {
+    const t = TOPICS.find(x => x.id === id);
+    if (!t) return topbar('专题') + '<div class="empty">没有这个专题</div>';
+    return topbar(esc(t.zh)) + (t.summary ? `<div class="card"><p class="story" style="margin:0">${esc(t.summary)}</p></div>` : '') +
+      (t.sections || []).map(x => `<div class="card"><h3>${esc(x.h)}</h3><p class="story" style="margin:0">${esc(x.text)}</p>${refLinks(x.refs)}</div>`).join('');
   }, 'spirits');
   route(/^\/spirits\/(\w+)$/, ([id], q) => {
     const s = SPI[id];
@@ -1005,7 +1083,7 @@
       ${s.summary ? `<div class="card"><p class="story" style="margin:0">${esc(s.summary)}</p>
         <div class="chips" style="margin-top:10px">${(s.ingIds || []).map(i => `<button class="chip sm" data-act="ing" data-id="${i}">${ingName(i)}</button>`).join('')}<a class="chip sm on" href="#/search?base=${encodeURIComponent((ING[(s.ingIds || [])[0]] || {}).base || '')}">用它调的酒 ${recipes.length} 款 ›</a></div></div>` : ''}
       <div class="chips scroll" style="margin-bottom:12px">${[['definition', '定义'], ['production', '工艺'], ['styles', '种类'], ['labels', '等级'], ['regions', '产区'], ['history', '历史'], ['brands', '品牌'], ['drink', '喝法']].filter(([k]) => k === 'drink' ? (s.howToDrink || []).length : (s[k] || []).length).map(([k, l]) => `<a class="chip sm" href="#/spirits/${id}#${k}">${l}</a>`).join('')}</div>
-      ${sec('definition', '法定定义与分类', list(s.definition, d => `<div class="prep"><b>${esc(d.title)}</b><p>${esc(d.text)}</p></div>`), true)}
+      ${sec('definition', '法定定义与分类', list(s.definition, d => `<div class="prep"><b>${esc(d.title)}</b><p>${esc(d.text)}</p>${refLinks(d.refs)}</div>`), true)}
       ${sec('production', '原料与工艺', (s.rawMaterials ? `<p class="story">${esc(s.rawMaterials)}</p>` : '') + ((s.production || []).length ? `<ol class="steps">${list(s.production, p => typeof p === 'string' ? `<li>${esc(p)}</li>` : `<li><b>${esc(p.step || '')}</b>${p.step ? '：' : ''}${esc(p.text || '')}</li>`)}</ol>` : ''))}
       ${sec('styles', `种类与风格 <span class="faint">${(s.styles || []).length}</span>`, list(s.styles, x => `<div class="sp-item"><b>${esc(x.zh)}</b> <span class="faint">${esc(x.en || '')}</span>
         <p>${esc(x.def || '')}</p>${x.flavor ? `<p class="faint">风味：${esc(x.flavor)}</p>` : ''}${(x.examples || []).length ? `<p class="faint">代表：${esc(x.examples.join('、'))}</p>` : ''}
@@ -1018,7 +1096,7 @@
         <div class="row" style="margin:8px 0">${styles.length > 1 ? `<select class="txt grow" id="bStyle" style="height:38px"><option value="">全部种类</option>${styles.map(x => `<option>${esc(x)}</option>`).join('')}</select>` : '<span id="bStyle"></span>'}
         ${countries.length > 1 ? `<select class="txt grow" id="bCountry" style="height:38px"><option value="">全部国家</option>${countries.map(x => `<option>${esc(x)}</option>`).join('')}</select>` : '<span id="bCountry"></span>'}</div>
         ${brands.map((b, k) => `<button class="ing-item" data-brand-row="${k}" data-act="brand" data-s="${id}" data-k="${k}"><span style="min-width:0"><b>${esc(b.zh || b.en)}</b> <span class="faint">${esc(b.zh && b.en ? b.en : '')}</span><br>
-          <span class="faint">${esc([b.style, [b.country, b.region].filter(Boolean).join(' '), b.owner].filter(Boolean).join(' · '))}</span></span><span class="faint" style="flex:none">${esc(b.founded || '')}</span></button>`).join('')}</div></details>
+          <span class="faint">${esc([b.style, [b.country, b.region].filter(Boolean).join(' '), b.owner].filter(Boolean).join(' · '))}</span></span><span class="faint" style="flex:none">${esc(shortYear(b.founded))}</span></button>`).join('')}</div></details>
       ${sec('drink', '怎么喝', list(s.howToDrink, t => `<p class="story" style="margin:0 0 8px">· ${esc(t)}</p>`))}
       ${(s.cocktails || []).length ? `<div class="card"><h3>代表鸡尾酒</h3><div class="chips">${cocktailChips(s.cocktails)}</div></div>` : ''}
       ${sec('facts', '冷知识', list(s.facts, t => `<p class="story" style="margin:0 0 8px">💡 ${esc(t)}</p>`))}
@@ -1034,7 +1112,7 @@
       ${b.profile ? `<p class="small"><b style="color:var(--gold2)">风味</b>　${esc(b.profile)}</p>` : ''}
       ${(b.products || []).length ? `<div class="fgroup"><h4>主要产品</h4><div class="chips">${b.products.map(p => `<span class="chip sm">${esc(p)}</span>`).join('')}</div></div>` : ''}
       ${(b.useIn || []).length ? `<div class="fgroup"><h4>适合调制</h4><div class="chips">${cocktailChips(b.useIn)}</div></div>` : ''}
-      ${b.uncertain ? `<p class="faint">注：${esc(b.uncertain)}</p>` : ''}
+      ${refLinks(b.refs)}
       ${b.ingId && ING[b.ingId] ? `<div class="sheet-foot"><button class="btn block" data-act="ing" data-id="${b.ingId}">材料：${ingName(b.ingId)}（查看替代与配方）</button></div>` : ''}`,
       el => el.addEventListener('click', e => { if (e.target.closest('a')) closeSheet(); }));
   }
@@ -1044,6 +1122,8 @@
     const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
     return topbar('我的', false) + `<div class="card menu">
       <a href="#/list/favs">${ic('heart')}<span class="grow">我的收藏</span><span>${store.favs.length}</span></a>
+      <a href="#/list/want">${ic('star')}<span class="grow">想试清单</span><span>${Object.values(store.tried).filter(v => v === 'want').length}</span></a>
+      <a href="#/list/liked">${ic('heartf')}<span class="grow">试过喜欢</span><span>${Object.values(store.tried).filter(v => v === 'liked').length}</span></a>
       <a href="#/list/mine">${ic('flask')}<span class="grow">我的配方</span><span>${store.mine.length}</span></a>
       <a href="#/list/made">${ic('check')}<span class="grow">调过的酒</span><span>${Object.keys(store.made).length}</span></a>
       <a href="#/list/hist">${ic('clock')}<span class="grow">最近看过</span><span>${store.hist.length}</span></a></div>
@@ -1056,7 +1136,7 @@
         <div class="row" style="justify-content:space-between;padding:6px 0"><span>外观</span><div class="seg">${[['auto', '跟随系统'], ['dark', '深色'], ['light', '浅色']].map(([k, v]) => `<button class="${store.set.theme === k ? 'on' : ''}" data-act="theme" data-v="${k}">${v}</button>`).join('')}</div></div>
         <div class="row" style="justify-content:space-between;padding:6px 0"><span>默认单位</span><div class="seg"><button class="${store.set.unit === 'ml' ? 'on' : ''}" data-act="unit" data-u="ml">ml</button><button class="${store.set.unit === 'oz' ? 'on' : ''}" data-act="unit" data-u="oz">oz</button></div></div>
         <label class="row" style="justify-content:space-between;padding:6px 0"><span>显示原配方品牌</span><input type="checkbox" data-set="brands" ${store.set.brands ? 'checked' : ''}></label>
-        <label class="row" style="justify-content:space-between;padding:6px 0"><span>吧台允许同类替代</span><input type="checkbox" data-set="flex" ${store.set.flex ? 'checked' : ''}></label></div>
+        <div class="row" style="justify-content:space-between;padding:6px 0"><span>吧台替代宽容度</span><div class="seg">${Object.entries(TOL_L).map(([k, v]) => `<button class="${store.set.tol === k ? 'on' : ''}" data-act="tol" data-v="${k}">${v}</button>`).join('')}</div></div></div>
       <div class="card menu">
         <button data-act="install">${ic('phone')}<span class="grow">添加到主屏幕</span><span>${standalone ? '已安装' : ''}</span></button>
         <button data-act="export">${ic('download')}<span class="grow">导出备份（收藏/吧台/配方/笔记）</span></button>
@@ -1064,8 +1144,8 @@
       <p class="faint" style="text-align:center">Pine · 数据版本 ${D.version} · ${D.recipes.length} 款配方 · ${D.ingredients.length} 种材料<br>理性饮酒，未成年人请勿饮酒</p>`;
   }, 'me');
   route(/^\/list\/(\w+)$/, ([k]) => {
-    const T = { favs: '我的收藏', mine: '我的配方', made: '调过的酒', hist: '最近看过' };
-    let ids = k === 'favs' ? store.favs : k === 'mine' ? store.mine.map(m => m.id) : k === 'made' ? Object.keys(store.made).sort((a, b) => store.made[b] - store.made[a]) : store.hist;
+    const T = { favs: '我的收藏', mine: '我的配方', made: '调过的酒', hist: '最近看过', want: '想试清单', liked: '试过喜欢' };
+    let ids = k === 'want' || k === 'liked' ? Object.keys(store.tried).filter(i => store.tried[i] === k) : k === 'favs' ? store.favs : k === 'mine' ? store.mine.map(m => m.id) : k === 'made' ? Object.keys(store.made).sort((a, b) => store.made[b] - store.made[a]) : store.hist;
     const rs = ids.map(i => BY[i]).filter(Boolean);
     return topbar(T[k] || '') + (rs.length ? `<div class="list">${rs.map(r => card(r, k === 'made' ? `<div class="faint">调过 ${store.made[r.id]} 次</div>` : '')).join('')}</div>` : `<div class="empty">${ic('leaf')}<p>这里还空着</p>${k === 'mine' ? '<a class="btn primary" href="#/lab?new=1">去创作一杯</a>' : ''}</div>`);
   }, 'me');
@@ -1089,7 +1169,8 @@
         const bottle = ml && ['spirit', 'liqueur', 'amaro', 'vermouth', 'wine'].includes(g.cat) ? `约 ${Math.ceil(v / 700 * 10) / 10} 瓶(700ml)` : ml && v >= 1000 ? `约 ${fmt(v / 1000)} L` : '';
         return `<div class="ing-item"><span><b>${g.zh}</b><br><span class="faint">${(g.brands || []).slice(0, 2).join(' / ')}</span></span><span style="text-align:right"><b>${fmt(v)} ${UNIT[u]}</b><br><span class="faint">${bottle}</span></span></div>`;
       }).join('')}
-      <div class="ing-item"><span><b>冰块</b></span><span><b>约 ${fmt(cups * 0.25)} kg</b></span></div></div>` :
+      <div class="ing-item"><span><b>冰块</b></span><span><b>约 ${fmt(cups * 0.25)} kg</b></span></div></div>
+      <div class="card small"><b>整场合计</b>：纯酒精约 ${fmt(items.reduce((s, p) => s + M(BY[p.id]).a.alc * 0.789 * (BY[p.id].batch ? (BY[p.id].serve || 0) / Math.max(1, M(BY[p.id]).a.vol) : 1) * p.n, 0))}g，人均请适量；建议准备充足的饮用水与无酒精饮品。</div>` :
       `<div class="empty">${ic('party')}<p>在任意酒款详情页点“加入派对清单”，这里会自动汇总所有材料用量。</p><a class="btn primary" href="#/search">去挑酒</a></div>`);
   }, 'me');
 
@@ -1186,7 +1267,7 @@
         if (!d || typeof d !== 'object' || !Array.isArray(d.favs)) throw 0;
         store.favs = uniq([...store.favs, ...d.favs]);
         store.bar = uniq([...store.bar, ...(d.bar || [])]); BAR = new Set(store.bar);
-        Object.assign(store.notes, d.notes || {}); Object.assign(store.rate, d.rate || {}); Object.assign(store.made, d.made || {});
+        Object.assign(store.notes, d.notes || {}); Object.assign(store.rate, d.rate || {}); Object.assign(store.made, d.made || {}); Object.assign(store.tried, d.tried || {});
         const ids = new Set(store.mine.map(m => m.id)); (d.mine || []).forEach(m => { if (!ids.has(m.id)) store.mine.push(m); });
         save(); reindex(); render(); toast('导入完成');
       } catch (e) { toast('文件格式不正确'); }
@@ -1209,7 +1290,7 @@
       else if (F[k] instanceof Set) F[k].delete(v);
       else if (Array.isArray(F[k])) F[k].splice(F[k].indexOf(v), 1);
       else if (k === 'abv') { F.abvMin = 0; F.abvMax = 45; }
-      else F[k] = k === 'smart' ? '' : false;
+      else F[k] = k === 'smart' || k === 'tried' ? '' : false;
       drawResults();
     },
     freset: () => { Object.assign(F, newFilter(), { q: F.q }); closeSheet(); drawResults(); },
@@ -1220,6 +1301,9 @@
     serv: el => { serv = Math.max(1, Math.min(50, serv + +el.dataset.d)); render(); },
     unit: el => { store.set.unit = el.dataset.u; save(); render(); },
     theme: el => { store.set.theme = el.dataset.v; save(); applyTheme(); render(); },
+    'buy-sel': el => { const id = el.dataset.id; BUYSEL.has(id) ? BUYSEL.delete(id) : BUYSEL.add(id); el.classList.toggle('sel', BUYSEL.has(id)); el.textContent = BUYSEL.has(id) ? '✓' : el.dataset.n || '+'; $('#buyCombo').textContent = comboText(LAST_NEAR); },
+    tol: el => { store.set.tol = el.dataset.v; save(); render(); },
+    try: el => { const id = el.dataset.id, v = el.dataset.v; if (store.tried[id] === v) delete store.tried[id]; else store.tried[id] = v; save(); render(); },
     stepmode: () => { const id = location.hash.split('/r/')[1]; BY[decodeURIComponent(id)] && stepMode(BY[decodeURIComponent(id)]); },
     lab: el => { closeSheet(); go(`#/lab?from=${encodeURIComponent(el.dataset.id)}${el.dataset.edit ? '&edit=1' : ''}`); },
     ing: el => ingSheet(el.dataset.id),

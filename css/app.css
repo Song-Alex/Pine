@@ -50,7 +50,8 @@ h1, h2, h3, h4 { margin: 0; font-weight: 650; letter-spacing: .01em; }
 
 /* ---------- 布局 ---------- */
 #app { min-height: 100%; padding-bottom: calc(var(--tab-h) + var(--safe-b) + 12px); }
-.page { max-width: 760px; margin: 0 auto; padding: calc(var(--safe-t) + 14px) 16px 16px; }
+.page { max-width: 760px; margin: 0 auto; padding: calc(var(--safe-t) + 14px) 16px 16px; overflow-x: clip; }
+.ing-item > span { min-width: 0; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 .topbar { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; min-height: 40px; }
 .topbar h1 { font-size: 22px; flex: 1; }
@@ -181,6 +182,9 @@ h1, h2, h3, h4 { margin: 0; font-weight: 650; letter-spacing: .01em; }
   max-width: 760px; margin: 0 auto;
 }
 .sheet.show { transform: none; }
+.sheet { overflow-x: hidden; }
+.sheet .chip, .sp-body .chip { white-space: normal; text-align: left; max-width: 100%; }
+.kv dd { min-width: 0; overflow-wrap: anywhere; }
 .sheet .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 4px auto 12px; }
 .sheet h3 { font-size: 18px; margin-bottom: 12px; }
 .sheet-foot { position: sticky; bottom: calc(-20px - var(--safe-b)); background: var(--bg2); padding: 12px 0 0; display: flex; gap: 10px; }
@@ -218,6 +222,8 @@ h1, h2, h3, h4 { margin: 0; font-weight: 650; letter-spacing: .01em; }
 .seg { display: inline-flex; background: var(--card2); border-radius: 10px; padding: 2px; border: 1px solid var(--line); }
 .seg button { padding: 5px 11px; border-radius: 8px; font-size: 13px; color: var(--text2); }
 .seg button.on { background: var(--gold); color: #1d160a; font-weight: 600; }
+.seg.block-seg { display: flex; }
+.seg.block-seg button { flex: 1; padding: 8px 4px; }
 .steps { margin: 0; padding-left: 0; list-style: none; counter-reset: s; }
 .steps li { counter-increment: s; position: relative; padding: 6px 0 8px 36px; }
 .steps li::before { content: counter(s); position: absolute; left: 0; top: 5px; width: 24px; height: 24px; border-radius: 50%; background: var(--card2); color: var(--gold2); font-size: 13px; display: grid; place-items: center; font-weight: 700; }
@@ -267,6 +273,7 @@ textarea.note { width: 100%; min-height: 80px; background: var(--card2); border:
 .chip.child { border-style: dashed; }
 .buy { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px dashed var(--line); }
 .buy:last-child { border: 0; }
+.buy .n.sel { background: var(--gold); color: #1d160a; }
 .buy .n { width: 34px; height: 34px; border-radius: 10px; background: var(--card2); display: grid; place-items: center; font-weight: 700; color: var(--gold2); flex: none; }
 
 /* ---------- 实验室 ---------- */
@@ -296,6 +303,8 @@ input.txt, select.txt { width: 100%; height: 44px; background: var(--card2); bor
 .ing-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px dashed var(--line); gap: 10px; color: var(--text); width: 100%; text-align: left; }
 .ing-item:last-child { border-bottom: 0; }
 
+.refs { margin: 8px 0 0; font-size: 12px; color: var(--text3); word-break: break-all; }
+.refs a { color: var(--text3); text-decoration: underline; }
 /* ---------- 基酒 ---------- */
 .sp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
 .sp-card { position: relative; overflow: hidden; border-radius: 18px; padding: 14px; min-height: 150px; color: #fff; display: flex; flex-direction: column; box-shadow: var(--shadow); }

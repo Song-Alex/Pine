@@ -1,5 +1,5 @@
 /* Pine Service Worker：预缓存全部文件，离线可用。更新配方或代码后把 VERSION 改一下即可推送新版本。 */
-const VERSION = 'pine-2026-12-02-1';
+const VERSION = 'pine-2026-12-02-2';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/data.js', 'js/wiki.js', 'js/spirits.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
