@@ -296,6 +296,32 @@ input.txt, select.txt { width: 100%; height: 44px; background: var(--card2); bor
 .ing-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px dashed var(--line); gap: 10px; color: var(--text); width: 100%; text-align: left; }
 .ing-item:last-child { border-bottom: 0; }
 
+/* ---------- 基酒 ---------- */
+.sp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.sp-card { position: relative; overflow: hidden; border-radius: 18px; padding: 14px; min-height: 150px; color: #fff; display: flex; flex-direction: column; box-shadow: var(--shadow); }
+.sp-card::after { content: ""; position: absolute; inset: 0; background: linear-gradient(160deg, rgba(255,255,255,.18), transparent 50%); pointer-events: none; }
+.sp-card b { font-size: 20px; line-height: 1.25; text-shadow: 0 2px 8px rgba(0,0,0,.3); }
+.sp-card i { font-style: normal; font-size: 13px; opacity: .85; }
+.sp-card span { font-size: 12.5px; margin-top: 8px; opacity: .95; line-height: 1.45; }
+.sp-card em { font-style: normal; font-size: 11px; margin-top: auto; padding-top: 8px; opacity: .8; }
+.sp-sec summary { list-style: none; display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
+.sp-sec summary::-webkit-details-marker { display: none; }
+.sp-sec summary h3 { margin: 0; }
+.sp-sec[open] summary > .faint { transform: rotate(90deg); }
+.sp-sec summary > .faint { transition: transform .15s; font-size: 18px; }
+.sp-body { margin-top: 10px; }
+.sp-item { padding: 10px 0; border-bottom: 1px dashed var(--line); }
+.sp-item:last-child { border-bottom: 0; }
+.sp-item b { color: var(--gold2); }
+.sp-item p { margin: 4px 0 0; font-size: 14px; color: var(--text2); }
+.sp-item .chip { margin-top: 6px; }
+.timeline { position: relative; padding-left: 16px; border-left: 2px solid var(--line); }
+.tl { position: relative; padding: 0 0 12px 8px; }
+.tl::before { content: ""; position: absolute; left: -22px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--gold); }
+.tl b { color: var(--gold2); font-variant-numeric: tabular-nums; }
+.tl p { margin: 2px 0 0; font-size: 14px; color: var(--text2); }
+@media (min-width: 640px) { .sp-grid { grid-template-columns: repeat(4, 1fr); } }
+
 /* ---------- 我的 ---------- */
 .menu a, .menu button { display: flex; align-items: center; gap: 12px; padding: 13px 2px; border-bottom: 1px solid var(--line); color: var(--text); width: 100%; text-align: left; }
 .menu a:last-child, .menu button:last-child { border-bottom: 0; }

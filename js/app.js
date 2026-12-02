@@ -40,6 +40,8 @@
     quiz: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17h.01"/>',
     leaf: '<path d="M5 19c0-9 6-14 15-15-1 9-6 15-15 15z"/><path d="M5 19l8-8"/>',
     check: '<path d="M5 12l5 5 9-10"/>',
+    barrel: '<path d="M7 3h10c1.5 2.5 2 5.5 2 9s-.5 6.5-2 9H7c-1.5-2.5-2-5.5-2-9s.5-6.5 2-9z"/><path d="M5.4 8h13.2M5.4 16h13.2"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9S14.5 18.5 12 21c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z"/>',
   };
   const ic = (n, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${P[n] || ''}</svg>`;
   const LOGO = `<svg viewBox="0 0 64 64"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0c987"/><stop offset="1" stop-color="#c58a3c"/></linearGradient></defs><path d="M32 6 L46 24 H39 L50 38 H41 L52 52 H12 L23 38 H14 L25 24 H18 Z" fill="url(#lg)"/><rect x="29" y="52" width="6" height="7" rx="1.5" fill="#6fa585"/></svg>`;
@@ -759,6 +761,7 @@
       ${desc(id).length ? `<div class="fgroup"><h4>细分种类</h4><div class="chips">${desc(id).map(k => `<button class="chip sm" data-act="ing" data-id="${k}">${ingName(k)}</button>`).join('')}</div></div>` : ''}
       ${sw.length ? `<div class="fgroup"><h4>可替代</h4><div class="chips">${sw.map(k => `<button class="chip sm" data-act="ing" data-id="${k}">${ingName(k)}</button>`).join('')}</div></div>` : ''}
       ${(g.aliases || []).length ? `<p class="faint">也叫：${esc(g.aliases.join('、'))}</p>` : ''}
+      ${spiritOf(id) ? `<a class="btn sm" href="#/spirits/${spiritOf(id).id}" data-act="close" style="margin-bottom:8px">${ic('barrel')}${esc(spiritOf(id).zh)}百科：种类、产区、品牌故事 ›</a>` : ''}
       <div class="sheet-foot"><button class="btn" data-act="bar-tog" data-id="${id}">${inBar ? '从吧台移除' : '加入我的吧台'}</button><a class="btn primary grow" href="#/search?ing=${id}" data-act="close">用到它的 ${uses.length} 款酒</a></div>`);
   }
   function swapSheet(r, k) {
@@ -894,6 +897,7 @@
   route(/^\/wiki$/, () => {
     const preps = allPreps();
     return topbar('调酒百科', false) + `<div class="wiki-nav">
+      <a href="#/spirits"><b>基酒百科</b><span>${SP.length} 类基酒 · 定义、历史与品牌故事</span></a>
       <a href="#/wiki/families"><b>配方骨架</b><span>${D.families.filter(f => f.slots.length).length} 种母体，学会一个就会一家</span></a>
       <a href="#/wiki/methods"><b>调制方法</b><span>Build / Stir / Shake / Throw…</span></a>
       <a href="#/wiki/ingredients"><b>基酒与材料</b><span>${D.ingredients.length} 种材料与品牌</span></a>
@@ -937,6 +941,103 @@
     if (sec === 'responsible') return topbar('理性饮酒') + `<div class="card"><ol class="steps">${W.responsible.map(s => `<li>${s}</li>`).join('')}</ol></div>`;
     return topbar('百科') + '<div class="empty">没有这个页面</div>';
   }, 'wiki');
+
+  // ================================================================= 基酒百科
+  const SP = window.PINE_SPIRITS || [];
+  const SPI = Object.fromEntries(SP.map(s => [s.id, s]));
+  const spColor = s => s.color || '#b5651d';
+  const recipeByEn = en => { const k = (en || '').toLowerCase().trim(); return ALL.find(r => (r.en || '').toLowerCase() === k); };
+  function cocktailChips(list) {
+    return (list || []).map(en => { const r = recipeByEn(en); return r ? `<a class="chip sm" href="#/r/${encodeURIComponent(r.id)}">${esc(r.zh)} <span class="faint">${esc(r.en)}</span></a>` : `<a class="chip sm" href="#/search?q=${encodeURIComponent(en)}">${esc(en)}</a>`; }).join('');
+  }
+  function spiritOf(ingId) { return SP.find(s => (s.ingIds || []).includes(ingId) || (s.ingIds || []).some(i => anc(ingId).includes(i))); }
+  const brandKey = b => [b.zh, b.en, b.country, b.region, b.owner, b.founder, b.style, b.distillery, ...(b.products || [])].join(' ').toLowerCase();
+  route(/^\/spirits$/, (_, q) => {
+    if (!SP.length) return topbar('基酒', false) + '<div class="empty">基酒资料尚未加载</div>';
+    const total = SP.reduce((s, x) => s + (x.brands || []).length, 0);
+    after(() => {
+      const inp = $('#spQ'), box = $('#spHits');
+      inp.oninput = () => {
+        const t = inp.value.trim().toLowerCase();
+        if (!t) { box.innerHTML = ''; return; }
+        const hits = [];
+        SP.forEach(s => (s.brands || []).forEach((b, k) => { if (brandKey(b).includes(t)) hits.push([s, b, k]); }));
+        SP.forEach(s => (s.styles || []).forEach(st => { if ([st.zh, st.en, st.def].join(' ').toLowerCase().includes(t)) hits.push([s, null, st]); }));
+        box.innerHTML = hits.length ? `<div class="card" style="padding:4px 14px">${hits.slice(0, 40).map(([s, b, k]) => b
+          ? `<button class="ing-item" data-act="brand" data-s="${s.id}" data-k="${k}"><span><b>${esc(b.zh || b.en)}</b> <span class="faint">${esc(b.en && b.zh ? b.en : '')}</span><br><span class="faint">${esc([s.zh, b.style, b.country].filter(Boolean).join(' · '))}</span></span><span class="faint">${esc(b.founded || '')}</span></button>`
+          : `<a class="ing-item" href="#/spirits/${s.id}#styles"><span><b>${esc(k.zh)}</b> <span class="faint">${esc(k.en || '')}</span><br><span class="faint">${esc(s.zh)} · 种类</span></span></a>`).join('')}</div>` : '<p class="faint">没有找到</p>';
+      };
+    });
+    return topbar('基酒', false, `<span class="faint">${SP.length} 类 · ${total} 个品牌</span>`) +
+      `<p class="muted" style="margin-top:-6px">每种基酒的法定定义、种类与等级、产区、历史，以及品牌、公司与酒厂的故事。</p>
+      <label class="search">${ic('find')}<input id="spQ" placeholder="搜品牌、酒厂、公司、产地，如 麦卡伦 / 帝亚吉欧 / 艾雷"></label>
+      <div id="spHits" style="margin-top:10px"></div>
+      <div class="sp-grid">${SP.map(s => `<a class="sp-card" href="#/spirits/${s.id}" style="background:${grad(spColor(s))}">
+        <b class="serif">${esc(s.zh)}</b><i>${esc(s.en)}</i><span>${esc(s.tagline || '')}</span>
+        <em>${(s.brands || []).length} 个品牌 · ${(s.styles || []).length} 种风格</em></a>`).join('')}</div>`;
+  }, 'spirits');
+  route(/^\/spirits\/(\w+)$/, ([id], q) => {
+    const s = SPI[id];
+    if (!s) return topbar('基酒') + '<div class="empty">没有这类基酒</div>';
+    const brands = s.brands || [];
+    const styles = uniq(brands.map(b => b.style).filter(Boolean));
+    const countries = uniq(brands.map(b => b.country).filter(Boolean));
+    const recipes = ALL.filter(r => (s.ingIds || []).some(i => matchIng(M(r), i)));
+    after(() => {
+      const h = location.hash.split('#')[2]; if (h) { const el = document.getElementById('sp-' + h); if (el) { el.open = true; el.scrollIntoView({ block: 'start' }); } }
+      const inp = $('#bQ'); let st = '', co = '';
+      const draw = () => {
+        const t = inp.value.trim().toLowerCase();
+        $$('[data-brand-row]').forEach(el => { const b = brands[+el.dataset.brandRow]; el.classList.toggle('hide', !!((t && !brandKey(b).includes(t)) || (st && b.style !== st) || (co && b.country !== co))); });
+        $('#bCount').textContent = $$('[data-brand-row]:not(.hide)').length + ' 个';
+      };
+      inp.oninput = draw;
+      $('#bStyle').onchange = e => { st = e.target.value; draw(); };
+      $('#bCountry').onchange = e => { co = e.target.value; draw(); };
+    });
+    const sec = (key, title, body, open) => body ? `<details class="card sp-sec" id="sp-${key}" ${open ? 'open' : ''}><summary><h3>${title}</h3><span class="faint">›</span></summary><div class="sp-body">${body}</div></details>` : '';
+    const list = (arr, f) => (arr || []).length ? arr.map(f).join('') : '';
+    return `<div class="detail-hero sp-hero" style="background:${grad(spColor(s))};min-height:210px">
+        <div class="bar"><button data-act="back">${ic('back')}</button></div>
+        <div class="ttl"><h1 class="serif">${esc(s.zh)}</h1><div class="en">${esc(s.en)}${(s.aka || []).length ? ' · ' + esc(s.aka.join(' / ')) : ''}</div>
+        ${s.tagline ? `<div style="margin-top:8px;opacity:.95">${esc(s.tagline)}</div>` : ''}</div></div>
+      <div class="gap"></div>
+      ${s.summary ? `<div class="card"><p class="story" style="margin:0">${esc(s.summary)}</p>
+        <div class="chips" style="margin-top:10px">${(s.ingIds || []).map(i => `<button class="chip sm" data-act="ing" data-id="${i}">${ingName(i)}</button>`).join('')}<a class="chip sm on" href="#/search?base=${encodeURIComponent((ING[(s.ingIds || [])[0]] || {}).base || '')}">用它调的酒 ${recipes.length} 款 ›</a></div></div>` : ''}
+      <div class="chips scroll" style="margin-bottom:12px">${[['definition', '定义'], ['production', '工艺'], ['styles', '种类'], ['labels', '等级'], ['regions', '产区'], ['history', '历史'], ['brands', '品牌'], ['drink', '喝法']].filter(([k]) => k === 'drink' ? (s.howToDrink || []).length : (s[k] || []).length).map(([k, l]) => `<a class="chip sm" href="#/spirits/${id}#${k}">${l}</a>`).join('')}</div>
+      ${sec('definition', '法定定义与分类', list(s.definition, d => `<div class="prep"><b>${esc(d.title)}</b><p>${esc(d.text)}</p></div>`), true)}
+      ${sec('production', '原料与工艺', (s.rawMaterials ? `<p class="story">${esc(s.rawMaterials)}</p>` : '') + ((s.production || []).length ? `<ol class="steps">${list(s.production, p => typeof p === 'string' ? `<li>${esc(p)}</li>` : `<li><b>${esc(p.step || '')}</b>${p.step ? '：' : ''}${esc(p.text || '')}</li>`)}</ol>` : ''))}
+      ${sec('styles', `种类与风格 <span class="faint">${(s.styles || []).length}</span>`, list(s.styles, x => `<div class="sp-item"><b>${esc(x.zh)}</b> <span class="faint">${esc(x.en || '')}</span>
+        <p>${esc(x.def || '')}</p>${x.flavor ? `<p class="faint">风味：${esc(x.flavor)}</p>` : ''}${(x.examples || []).length ? `<p class="faint">代表：${esc(x.examples.join('、'))}</p>` : ''}
+        ${x.ingId && ING[x.ingId] ? `<button class="chip sm" data-act="ing" data-id="${x.ingId}">材料：${ingName(x.ingId)}</button>` : ''}</div>`))}
+      ${sec('labels', '等级与酒标术语', list(s.labels, l => `<div class="ing-item" style="align-items:flex-start"><b style="flex:none;max-width:40%">${esc(l.term)}</b><span class="muted small" style="text-align:right">${esc(l.meaning)}</span></div>`))}
+      ${sec('regions', `产区 <span class="faint">${(s.regions || []).length}</span>`, list(s.regions, r => `<div class="sp-item"><b>${esc(r.zh)}</b> <span class="faint">${esc(r.en || '')}</span><p>${esc(r.text || '')}</p></div>`))}
+      ${sec('history', '历史时间线', (s.history || []).length ? `<div class="timeline">${list(s.history, h => `<div class="tl"><b>${esc(h.year)}</b><p>${esc(h.text)}</p></div>`)}</div>` : '')}
+      <details class="card sp-sec" id="sp-brands" open><summary><h3>品牌与酒厂 <span class="faint" id="bCount">${brands.length} 个</span></h3><span class="faint">›</span></summary><div class="sp-body">
+        <label class="search" style="height:40px">${ic('find')}<input id="bQ" placeholder="搜索品牌 / 公司 / 产地"></label>
+        <div class="row" style="margin:8px 0">${styles.length > 1 ? `<select class="txt grow" id="bStyle" style="height:38px"><option value="">全部种类</option>${styles.map(x => `<option>${esc(x)}</option>`).join('')}</select>` : '<span id="bStyle"></span>'}
+        ${countries.length > 1 ? `<select class="txt grow" id="bCountry" style="height:38px"><option value="">全部国家</option>${countries.map(x => `<option>${esc(x)}</option>`).join('')}</select>` : '<span id="bCountry"></span>'}</div>
+        ${brands.map((b, k) => `<button class="ing-item" data-brand-row="${k}" data-act="brand" data-s="${id}" data-k="${k}"><span style="min-width:0"><b>${esc(b.zh || b.en)}</b> <span class="faint">${esc(b.zh && b.en ? b.en : '')}</span><br>
+          <span class="faint">${esc([b.style, [b.country, b.region].filter(Boolean).join(' '), b.owner].filter(Boolean).join(' · '))}</span></span><span class="faint" style="flex:none">${esc(b.founded || '')}</span></button>`).join('')}</div></details>
+      ${sec('drink', '怎么喝', list(s.howToDrink, t => `<p class="story" style="margin:0 0 8px">· ${esc(t)}</p>`))}
+      ${(s.cocktails || []).length ? `<div class="card"><h3>代表鸡尾酒</h3><div class="chips">${cocktailChips(s.cocktails)}</div></div>` : ''}
+      ${sec('facts', '冷知识', list(s.facts, t => `<p class="story" style="margin:0 0 8px">💡 ${esc(t)}</p>`))}
+      ${(s.sources || []).length ? `<details class="card sp-sec"><summary><h3>参考资料</h3><span class="faint">›</span></summary><div class="sp-body small">${s.sources.map(u => `<div style="word-break:break-all;padding:3px 0"><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u.replace(/^https?:\/\//, '').slice(0, 70))}</a></div>`).join('')}<p class="faint">资料来自公开网络并经整理，品牌归属等信息可能随收购变化。</p></div></details>` : ''}`;
+  }, 'spirits');
+  function brandSheet(s, k) {
+    const b = s.brands[k]; if (!b) return;
+    const row = (l, v) => v ? `<dt>${l}</dt><dd>${esc(v)}</dd>` : '';
+    sheet(`<h3>${esc(b.zh || b.en)} <span class="faint">${esc(b.zh && b.en ? b.en : '')}</span></h3>
+      <div class="chips" style="margin:-4px 0 12px"><span class="tag gold">${esc(s.zh)}</span>${b.style ? `<span class="tag">${esc(b.style)}</span>` : ''}</div>
+      <dl class="kv">${row('国家', b.country)}${row('产地', b.region)}${row('创立', b.founded)}${row('创始人', b.founder)}${row('酒厂', b.distillery)}${row('所属公司', b.owner)}</dl>
+      ${b.story ? `<p class="story" style="margin:14px 0">${esc(b.story)}</p>` : ''}
+      ${b.profile ? `<p class="small"><b style="color:var(--gold2)">风味</b>　${esc(b.profile)}</p>` : ''}
+      ${(b.products || []).length ? `<div class="fgroup"><h4>主要产品</h4><div class="chips">${b.products.map(p => `<span class="chip sm">${esc(p)}</span>`).join('')}</div></div>` : ''}
+      ${(b.useIn || []).length ? `<div class="fgroup"><h4>适合调制</h4><div class="chips">${cocktailChips(b.useIn)}</div></div>` : ''}
+      ${b.uncertain ? `<p class="faint">注：${esc(b.uncertain)}</p>` : ''}
+      ${b.ingId && ING[b.ingId] ? `<div class="sheet-foot"><button class="btn block" data-act="ing" data-id="${b.ingId}">材料：${ingName(b.ingId)}（查看替代与配方）</button></div>` : ''}`,
+      el => el.addEventListener('click', e => { if (e.target.closest('a')) closeSheet(); }));
+  }
 
   // ================================================================= 我的
   route(/^\/me$/, () => {
@@ -1150,6 +1251,7 @@
       if (k >= 0) store.mine[k] = rec; else store.mine.unshift(rec);
       save(); reindex(); LAB = null; toast('已保存到“我的配方”'); go('#/r/' + rec.id);
     },
+    brand: el => brandSheet(SPI[el.dataset.s], +el.dataset.k),
     install: installGuide,
     export: exportData,
   };
@@ -1200,8 +1302,8 @@
   reindex();
   applyTheme();
   matchMedia('(prefers-color-scheme: light)').addEventListener && matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme);
-  $('#tabs').innerHTML = [['home', '#/', '发现'], ['find', '#/search', '找酒'], ['bar', '#/bar', '吧台'], ['book', '#/wiki', '百科'], ['user', '#/me', '我的']]
-    .map(([i, h, l]) => `<a href="${h}" data-tab="${{ home: 'home', find: 'find', bar: 'bar', book: 'wiki', user: 'me' }[i]}">${ic(i)}<span>${l}</span></a>`).join('');
+  $('#tabs').innerHTML = [['home', '#/', '发现', 'home'], ['find', '#/search', '找酒', 'find'], ['barrel', '#/spirits', '基酒', 'spirits'], ['bar', '#/bar', '吧台', 'bar'], ['book', '#/wiki', '百科', 'wiki'], ['user', '#/me', '我的', 'me']]
+    .map(([i, h, l, t]) => `<a href="${h}" data-tab="${t}">${ic(i)}<span>${l}</span></a>`).join('');
   window.addEventListener('hashchange', () => { closeSheet(); render(); });
   render();
   ageGate();
