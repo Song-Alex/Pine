@@ -1,11 +1,11 @@
 /* Pine Service Worker：预缓存全部文件，离线可用。更新配方或代码后把 VERSION 改一下即可推送新版本。 */
-const VERSION = 'pine-2026-12-03-lang-1';
+const VERSION = 'pine-2026-12-03-lang-2';
 // vendor/ 下的识别库和模型（共约 40MB）不预缓存：第一次使用识图时才下载，存进单独的 VENDOR 缓存，
 // 应用更新（VERSION 变化）时不删，避免每次更新都重新下载。换库或换模型时改 VENDOR 的名字。
 const VENDOR = 'pine-vendor-1';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/data.js', 'js/wiki.js', 'js/spirits.js',
-  'js/coffee.js', 'js/coffee-app.js', 'js/vision.js',
+  'js/coffee.js', 'js/coffee-app.js', 'js/vision.js', 'js/paddle-core.js', 'js/ocr-worker.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
 ];
 

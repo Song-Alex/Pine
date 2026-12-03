@@ -1185,11 +1185,13 @@
           const other = r.engine === 'paddle' ? 'tess' : 'paddle';
           const lg = V.langs(r.text), P = V.packs.list, on = V.packs.on();
           // 认得没把握、又没装语言包时，提示可能是别的文字：可以直接在这里下载对应语言包再认一次
-          const miss = Object.keys(P).filter(k => !on.includes(k));
-          const unsure = r.engine === 'paddle' && miss.length && (r.confidence < 85 || r.text.replace(/\s/g, '').length < 12);
+          // 猜到可能的语言排在前面，标“可能”
+          const gp = V.guessPacks(r.text);
+          const miss = Object.keys(P).filter(k => !on.includes(k)).sort((a, b) => gp.likely.includes(b) - gp.likely.includes(a));
+          const unsure = r.engine === 'paddle' && miss.length && (r.confidence < 85 || r.text.replace(/\s/g, '').length < 12 || (gp.strong && gp.likely.some(k => miss.includes(k))));
           body.innerHTML = `<img class="sc-prev" src="${prev}" alt=""><label class="small faint" style="display:block;margin-top:10px">识别到的文字（${r.engine === 'paddle' ? '中文增强识别' : '轻量识别'}${(r.packs || []).length ? ' + ' + r.packs.map(k => P[k].name).join('、') + '语言包' : ''}${lg.length ? '；看起来是' + lg.map(l => l.name).join('、') : ''}；不准时可以直接修改，再点“重新匹配”）<textarea class="note" id="scText">${esc(r.text)}</textarea></label>
             <div class="row wrap"><button class="btn sm" id="scRe">重新匹配</button><button class="btn sm" id="scOther">改用${other === 'paddle' ? '中文增强识别' : '轻量识别'}再认一次</button></div>
-            ${r.engine === 'paddle' && miss.length ? `<details style="margin-top:10px"${unsure ? ' open' : ''}><summary class="faint small">${unsure ? '认得不太准？' : ''}照片上是韩文、俄文等其他文字？</summary><p class="faint small" style="margin:6px 0 4px">下载对应语言包后会自动再认一次（下载一次，之后离线可用）：</p><div class="chips">${miss.map(k => `<button class="chip sm" data-pack="${k}">${esc(P[k].name)} · ${Math.round(P[k].size / 1048576)}MB</button>`).join('')}</div></details>` : ''}
+            ${r.engine === 'paddle' && miss.length ? `<details style="margin-top:10px"${unsure ? ' open' : ''}><summary class="faint small">${unsure ? '认得不太准？' : ''}照片上是韩文、俄文等其他文字？</summary><p class="faint small" style="margin:6px 0 4px">下载对应语言包后会自动再认一次（下载一次，之后离线可用）：</p><div class="chips">${miss.map(k => `<button class="chip sm${gp.likely.includes(k) ? ' on' : ''}" data-pack="${k}">${gp.likely.includes(k) ? '可能是 ' : ''}${esc(P[k].name)} · ${Math.round(P[k].size / 1048576)}MB</button>`).join('')}</div></details>` : ''}
             <div id="scRes" style="margin-top:12px"></div>`;
           body.querySelectorAll('[data-pack]').forEach(pb => pb.onclick = async () => {
             const k = pb.dataset.pack;

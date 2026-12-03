@@ -99,51 +99,50 @@ window.PineVision = (() => {
   }
 
   // ---------------------------------------------------------------- OCR（PaddleOCR PP-OCRv5，自托管）
-  // 库：paddleocr（MIT）+ onnxruntime-web（MIT）；模型：PaddleOCR 官方 PP-OCRv5 mobile（Apache-2.0）
-  const PADDLE_SIZES = { 'det.onnx': 4826518, 'rec.onnx': 16560873, 'ort-wasm-simd-threaded.wasm': 11210254 };
-  // 带进度的下载
-  async function fetchBuf(url, total, onBytes) {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error('下载失败：' + url);
-    const len = +res.headers.get('content-length') || total;
-    if (!res.body || !onBytes) return res.arrayBuffer();
-    const rd = res.body.getReader(), parts = []; let got = 0;
-    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; onBytes(Math.min(got, len)); }
-    const out = new Uint8Array(got); let p = 0; for (const c of parts) { out.set(c, p); p += c.length; }
-    return out.buffer;
+  // 识别流程在 js/paddle-core.js。优先放到后台线程（js/ocr-worker.js）里跑，识别时页面不卡、进度条也能动；
+  // 浏览器不支持模块 Worker 或离屏画布（如较老的 iOS）时，退回主线程运行同一套代码。
+  let backend = null;
+  async function mainBackend() {
+    const core = await import(new URL('js/paddle-core.js', document.baseURI).href);
+    const P = core.createPaddle(base());
+    return {
+      worker: false,
+      call: (type, a = {}, onProgress) => type === 'load' ? P.load(onProgress).then(() => true)
+        : type === 'pack' ? P.loadPack(a.pack, onProgress).then(() => true)
+          : type === 'drop' ? P.dropPack(a.k)
+            : P.ocr(a.src, { packs: a.packs, onProgress }),
+    };
   }
-  let paddle = null;
-  function loadPaddle(onProgress) {
-    if (paddle) return paddle;
-    return (paddle = (async () => {
-      const B = base() + 'paddle/';
-      const files = Object.keys(PADDLE_SIZES), total = files.reduce((s, f) => s + PADDLE_SIZES[f], 0), got = {};
-      const tick = () => { const n = files.reduce((s, f) => s + (got[f] || 0), 0); onProgress && onProgress(n / total * 0.95, `加载中文增强识别（首次约 ${Math.round(total / 1048576)}MB，之后离线可用）`); };
-      const buf = {};
-      const [, P, dict] = await Promise.all([
-        script(B + 'ort.wasm.min.js'),
-        import(B + 'paddleocr.mjs'),
-        fetch(B + 'dict.txt').then(r => { if (!r.ok) throw new Error('字典下载失败'); return r.text(); }),
-        ...files.map(f => fetchBuf(B + f, PADDLE_SIZES[f], n => { got[f] = n; tick(); }).then(b => { buf[f] = b; })),
-      ]);
-      const wasm = buf['ort-wasm-simd-threaded.wasm'], det = buf['det.onnx'], rec = buf['rec.onnx'];
-      const ort = window.ort;
-      // 没有跨源隔离时不能多线程；把已下载的 wasm 直接交给 ORT，避免重复下载
-      ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = B; ort.env.wasm.wasmBinary = wasm;
-      onProgress && onProgress(0.97, '初始化识别模型');
-      // CTC 解码：0 号是空白符，末尾补一个空格（与 PaddleOCR 的 use_space_char 一致）
-      const svc = await P.PaddleOcrService.createInstance({
-        ort,
-        detection: { modelBuffer: det, maxSideLength: 1280 },
-        recognition: { modelBuffer: rec, charactersDictionary: ['', ...dict.split('\n'), ' '] },
-      });
-      // 记下最近一次识别用的图像，语言包要在同样的文字框上再认一遍
-      const run0 = svc.recognitionService.run.bind(svc.recognitionService);
-      svc.recognitionService.run = (image, det, opts) => { svc.lastImage = image; return run0(image, det, opts); };
-      svc.P = P; svc.ort = ort;
-      return svc;
-    })().catch(e => { paddle = null; throw e; }));
+  async function workerBackend() {
+    if (typeof OffscreenCanvas === 'undefined' || typeof Worker === 'undefined') throw new Error('不支持离屏画布或 Worker');
+    const w = new Worker(new URL('js/ocr-worker.js', document.baseURI), { type: 'module' });
+    const wait = {}; let seq = 0;
+    w.onmessage = e => {
+      const { id, progress, result, error } = e.data, x = wait[id]; if (!x) return;
+      if (progress) { x.onProgress && x.onProgress(...progress); return; }
+      delete wait[id]; error ? x.no(new Error(error)) : x.ok(result);
+    };
+    w.onerror = e => { e.preventDefault && e.preventDefault(); Object.keys(wait).forEach(id => { wait[id].no(new Error('识图线程出错：' + (e.message || ''))); delete wait[id]; }); };
+    const call = (type, args = {}, onProgress, transfer = []) => new Promise((ok, no) => { const id = ++seq; wait[id] = { ok, no, onProgress }; w.postMessage({ id, type, base: base(), args }, transfer); });
+    // 浏览器不支持模块 Worker 时脚本加载失败，ping 收不到回应：3 秒没回应就退回主线程
+    try { await Promise.race([call('ping'), new Promise((_, no) => setTimeout(() => no(new Error('识图线程无响应')), 3000))]); }
+    catch (e) { w.terminate(); throw e; }
+    return { worker: true, call, w };
   }
+  const paddleBackend = () => backend || (backend = workerBackend().catch(e => { console.warn('后台识图不可用，改在主线程识别', e); return mainBackend(); }));
+  // args 可以是函数：按线程生成参数（后台线程要可转移的 ImageBitmap，主线程直接用画布）
+  // 后台线程里出错（例如模型初始化失败）时，退回主线程再试一次
+  async function paddleCall(type, args, onProgress) {
+    const run = async b => { const a = typeof args === 'function' ? await args(b.worker) : (args || {}); return b.call(type, a, onProgress, b.worker && a.src ? [a.src] : []); };
+    const b = await paddleBackend();
+    try { return await run(b); }
+    catch (e) {
+      if (!b.worker) throw e;
+      console.warn('后台识图失败，改在主线程重试', e);
+      b.w.terminate(); backend = mainBackend();
+      return run(await backend);
+    }
+  }  const loadPaddle = onProgress => paddleCall('load', {}, onProgress);
 
   // ---------------------------------------------------------------- 其他语言的识别包（可选下载）
   // 主模型认简体、繁体、英文、日文，也能认法、西、德等语言的大部分重音字母。
@@ -157,6 +156,7 @@ window.PineVision = (() => {
     el: { name: '希腊文', desc: '同时认英文和数字', size: 7831251 },
   };
   const PACK_PREF = 'pine.ocr.packs';
+  const packInfo = k => ({ k, size: PACKS[k].size, name: PACKS[k].name });
   const packs = {
     list: PACKS,
     on() { try { return (JSON.parse(localStorage.getItem(PACK_PREF)) || []).filter(k => PACKS[k]); } catch (e) { return []; } },
@@ -168,108 +168,24 @@ window.PineVision = (() => {
     // 下载并启用；主模型没下载时一起下载
     async add(k, onProgress) {
       await loadPaddle(p => onProgress && onProgress(p * 0.5, '下载主识别模型'));
-      await loadPack(k, (p, t) => onProgress && onProgress(0.5 + p * 0.5, t));
+      await paddleCall('pack', { pack: packInfo(k) }, (p, t) => onProgress && onProgress(0.5 + p * 0.5, t));
       packs.set([...new Set([...packs.on(), k])]);
     },
     async remove(k) {
-      packs.set(packs.on().filter(x => x !== k)); delete packLoaded[k];
+      packs.set(packs.on().filter(x => x !== k));
+      if (backend) { try { await paddleCall('drop', { k }); } catch (e) { } }
       try { const c = await caches.open('pine-vendor-1'); await c.delete(base() + `paddle/lang/${k}.onnx`); await c.delete(base() + `paddle/lang/${k}.txt`); } catch (e) { }
     },
   };
-  const packLoaded = {};
-  function loadPack(k, onProgress) {
-    if (packLoaded[k]) return packLoaded[k];
-    return (packLoaded[k] = (async () => {
-      const svc = await loadPaddle();
-      const B = base() + 'paddle/lang/', P = PACKS[k];
-      const [buf, dict] = await Promise.all([
-        fetchBuf(B + k + '.onnx', P.size, n => onProgress && onProgress(n / P.size, `下载${P.name}识别包（约 ${Math.round(P.size / 1048576)}MB）`)),
-        fetch(B + k + '.txt').then(r => { if (!r.ok) throw new Error('字典下载失败'); return r.text(); }),
-      ]);
-      const session = await svc.ort.InferenceSession.create(buf);
-      const rs = new svc.P.RecognitionService(svc.ort, session, { charactersDictionary: ['', ...dict.split('\n'), ' '] });
-      return { k, rs, opts: rs.resolveRuntimeOptions({}) };
-    })().catch(e => { delete packLoaded[k]; throw e; }));
-  }
-  const HAN_KANA = /[぀-ヿ一-鿿]/;
-  // 用已启用的语言包重认没把握的文字框：主模型认出汉字/假名且有把握的不动
-  async function applyPacks(svc, raw, used, image) {
-    const ps = (await Promise.all(packs.on().map(k => loadPack(k).catch(() => null)))).filter(Boolean);
-    if (!ps.length || !image) return raw;
-    const done = new Set();
-    // 只由“俄文里也有”的字母组成的行（CopT、KaTyppa）：俄文包认出西里尔字母、把握差不多时用俄文包的
-    const LOOK = /^[ABCEHKMOPTXYaceopxybt0-9\s:.,;\-–()!?'"\/%]+$/;
-    const tryOn = async (x, list, margin) => {
-      let best = x, win = '';
-      for (const p of list) {
-        const r = await p.rs.processBox({ image, box: x.box }, p.opts);
-        if (!r || !r.text.trim()) continue;
-        const cyr = p.k === 'eslav' && !win && LOOK.test(x.text) && /[Ѐ-ӿ]/.test(r.text) && r.confidence > x.confidence - 0.05;
-        if (cyr || r.confidence > best.confidence + margin) { best = r; win = p.k; }
-      }
-      if (win) { x.text = best.text; x.confidence = best.confidence; used.add(win); done.add(x); }
-    };
-    for (const x of raw) {
-      if (HAN_KANA.test(x.text) && x.confidence >= 0.8) continue;
-      if (x.confidence >= 0.93 && !/[^\x00-\x7f]/.test(x.text)) continue;
-      await tryOn(x, ps, 0.02);
-    }
-    // 第二遍：图上已经认出某种文字时，其余行也用这个语言包核对一遍。
-    // 俄文大写字母很像拉丁字母（“Сорт”会被主模型当成“CopT”且很有把握），韩文也可能被认成像样的汉字
-    const won = ps.filter(p => used.has(p.k));
-    if (won.length) for (const x of raw) if (!done.has(x)) await tryOn(x, won, HAN_KANA.test(x.text) ? 0.05 : 0.02);
-    // 字形完全相同的行（“Сорт”和“CopT”）模型也分不出：图上确认是俄文时，整行都是同形字母的转成西里尔字母
-    if (used.has('eslav')) {
-      const CY = { A: 'А', B: 'В', C: 'С', E: 'Е', H: 'Н', K: 'К', M: 'М', O: 'О', P: 'Р', T: 'Т', X: 'Х', Y: 'У', a: 'а', c: 'с', e: 'е', o: 'о', p: 'р', x: 'х', y: 'у', b: 'ь', t: 'т' };
-      for (const x of raw) if (LOOK.test(x.text) && (x.text.match(/[A-Za-z]/g) || []).length >= 3) x.text = x.text.replace(/[A-Za-z]/g, ch => CY[ch] || ch);
-    }
-    return raw;
-  }
-  // 画到画布：长边不超过 max，可旋转 0/90/270 度
-  async function toCanvas(file, max, rot = 0) {
-    const im = file instanceof HTMLCanvasElement ? file : await load(file);
-    const w0 = im.naturalWidth || im.width, h0 = im.naturalHeight || im.height;
-    const k = Math.min(1, max / Math.max(w0, h0)), w = Math.round(w0 * k), h = Math.round(h0 * k);
-    const a = rot * Math.PI / 180, cs = Math.abs(Math.cos(a)), sn = Math.abs(Math.sin(a));
-    const c = document.createElement('canvas'); c.width = Math.round(w * cs + h * sn); c.height = Math.round(w * sn + h * cs);
-    const g = c.getContext('2d', { willReadFrequently: true });
-    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-    g.translate(c.width / 2, c.height / 2); g.rotate(rot * Math.PI / 180); g.drawImage(im, -w / 2, -h / 2, w, h);
-    return c;
-  }
+
   async function paddleOcr(file, { onProgress } = {}) {
-    const svc = await loadPaddle(onProgress);
-    const summary = (raw, used) => {
-      const r = svc.processRecognition(raw.filter(x => x.confidence >= 0.5 && x.text.trim()));
-      return { text: r.text.trim(), confidence: Math.round(r.confidence * 100), packs: [...used] };
-    };
-    const withPacks = async a => {
-      if (!packs.on().length || a.packed) return a;
-      onProgress && onProgress(0.99, '用其他语言包核对');
-      const used = new Set(); await applyPacks(svc, a.raw, used, a.image);
-      return Object.assign(a, summary(a.raw, used), { packed: true });
-    };
-    const run = async rot => {
-      const c = await toCanvas(file, 1600, rot), d = c.getContext('2d').getImageData(0, 0, c.width, c.height);
-      const raw = await svc.recognize({ width: c.width, height: c.height, data: d.data }, {
-        onProgress: ev => { if (ev.type === 'rec' && ev.progress && ev.progress.total) onProgress && onProgress(ev.progress.current / ev.progress.total, '识别文字中'); },
-      });
-      return Object.assign({ raw, image: svc.lastImage }, summary(raw, []));
-    };
-    onProgress && onProgress(0, '识别文字中');
-    // 评分：字数 × 置信度
-    const sc = r => r.text.replace(/\s/g, '').length * r.confidence;
-    // 正着的那次先用语言包核对（韩文、俄文等核对后置信度才高，免得白白去转方向）；转方向的几次只有胜出时才核对，省时间
-    let best = await withPacks(await run(0));
-    // 字太少可能是照片横着拍的，转 90°/270° 再试
-    if (best.text.replace(/\s/g, '').length < 8) {
-      for (const rot of [90, 270]) { const r = await run(rot); if (sc(r) > sc(best)) best = await withPacks(r); }
-    }
-    // 置信度偏低多半是拍歪了（检测框是水平的，斜的字会被切坏）：左右各转 6° 再试
-    if (best.confidence < 90) {
-      for (const rot of [-6, 6]) { const r = await run(rot); if (sc(r) > sc(best)) best = await withPacks(r); }
-    }
-    return { text: best.text, lines: best.text.split(/\n+/).map(s => s.trim()).filter(Boolean), confidence: best.confidence, engine: 'paddle', packs: best.packs };
+    // 在主线程解码（照片的拍摄方向信息在这里生效），缩到长边 1600 后交给识别线程
+    const im = await load(file);
+    const w0 = im.naturalWidth || im.width, h0 = im.naturalHeight || im.height, k = Math.min(1, 1600 / Math.max(w0, h0));
+    const c = document.createElement('canvas'); c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+    const r = await paddleCall('ocr', async worker => ({ src: worker ? await createImageBitmap(c) : c, packs: packs.on().map(packInfo) }), onProgress);
+    return { text: r.text, lines: r.text.split(/\n+/).map(s => s.trim()).filter(Boolean), confidence: r.confidence, engine: 'paddle', packs: r.packs };
   }
 
   // ---------------------------------------------------------------- OCR（tesseract.js，自托管）
@@ -366,7 +282,8 @@ window.PineVision = (() => {
           else if (fuzzy && z.length >= 3 && !/[A-Z0-9]/.test(z)) {
             for (let i = 0; i + z.length <= zh.length; i++) {
               let diff = 0; for (let j = 0; j < z.length && diff <= 1; j++) if (zh[i + j] !== z[j]) diff++;
-              if (diff === 1 && (z.length >= 4 || zh[i] === z[0])) { const s = z.length * 3 - 4; if (s > score) { score = s; hit = n0; used = ['ZH:' + z]; } break; }
+              // 假名、韩文、俄文等表音文字一个字信息量小：要 5 个字以上且首字对
+              if (diff === 1 && (/[一-鿿]/.test(z) ? (z.length >= 4 || zh[i] === z[0]) : (z.length >= 5 && zh[i] === z[0]))) { const s = z.length * 3 - 4; if (s > score) { score = s; hit = n0; used = ['ZH:' + z]; } break; }
             }
           }
         } else {
@@ -517,5 +434,16 @@ window.PineVision = (() => {
 
   // 预先下载增强识别模型（设置页“离线下载”用）
   const prefetch = onProgress => loadPaddle(onProgress).then(() => true);
-  return { img, pick, compress, ocr, engine, packs, prefetch, barcode, match, extract, langs, deaccent, normZh, normEn, t2s, card, shareImage };
+  // 没装对应语言包时，猜照片上可能是哪种文字（只用来在结果页推荐语言包）。
+  // 俄文会被主模型读成怪样的拉丁字母：词中间大小写混杂（KaTyppa、CopT）、字母中间夹数字（O6pa6oTka，6 是 б）
+  function guessPacks(text) {
+    const s = String(text || ''), likely = []; let strong = false;
+    const odd = (s.match(/[A-Za-z0-9]{4,}/g) || []).filter(w => /[a-z][A-Z]/.test(w) || /[A-Za-z][0-9][A-Za-z]/.test(w)).length;
+    if (odd >= 2) { likely.push('eslav'); strong = true; }
+    const lg = langs(s).map(l => l.k);
+    if (lg.some(k => ['es', 'pt', 'fr', 'de', 'it', 'vi'].includes(k))) likely.push('latin');
+    return { likely, strong };
+  }
+
+  return { img, pick, compress, ocr, engine, packs, guessPacks, prefetch, barcode, match, extract, langs, deaccent, normZh, normEn, t2s, card, shareImage };
 })();
