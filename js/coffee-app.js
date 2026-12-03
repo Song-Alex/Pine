@@ -35,7 +35,7 @@ window.PINE_COFFEE_INIT = api => {
     const fresh = S.beans.filter(b => !b.done).slice(0, 4);
     const pick = METHODS.length ? METHODS[(new Date().getDate()) % METHODS.length] : null;
     return `<div class="hello"><div class="logo">${coffeeLogo()}<h1 class="serif">Pine Coffee</h1><a class="mode-switch" href="#/home">${ic('swapmode')}Cocktail</a></div><p>${greet}</p></div>
-      <a class="search" href="#/c/wiki?focus=1">${ic('find')}<input placeholder="搜冲煮法、饮品、产区、术语…" readonly tabindex="-1"></a>
+      <div class="row"><a class="search grow" href="#/c/wiki?focus=1">${ic('find')}<input placeholder="搜冲煮法、饮品、产区、术语…" readonly tabindex="-1"></a><button class="icon-btn" data-act="c-scan" title="识图">${ic('camera')}</button></div>
       <div class="gap"></div>
       <div class="c-hero">
         ${last ? `<div class="lbl">上一杯</div><h2 class="serif">${esc(methodName(last.method))}</h2><div class="meta">${esc(last.beanName || '')} · ${fmt(last.dose || 0)}g : ${fmt(last.water || 0)}g · ${esc(last.date || '')}</div>
@@ -47,7 +47,7 @@ window.PINE_COFFEE_INIT = api => {
       <div class="c-tools">${TOOLS.map(([k, l, h, i]) => `<a href="${h}">${ic(i)}<span>${l}</span></a>`).join('')}</div>
       <a class="card bar-cta" href="#/c/tool/caffeine" style="color:inherit;margin-top:12px"><div class="num">${Math.round(mg)}</div><div class="grow"><b>今天的咖啡因 mg</b><div class="faint">${mg ? `建议上限 ${S.set.limit}mg（健康成人）` : '记录每杯，看睡前还剩多少'}</div></div><span class="muted">›</span></a>
       ${fresh.length ? `<div class="sec-title"><h2>我的豆子</h2><a href="#/c/mybeans">管理 ›</a></div><div class="list">${fresh.map(beanCard).join('')}</div>`
-        : `<div class="sec-title"><h2>我的豆子</h2></div><a class="card" href="#/c/mybeans" style="color:inherit;display:block"><b>登记你的豆子</b><div class="faint">自动算烘焙天数和养豆窗口，冲煮时一键带入</div></a>`}
+        : `<div class="sec-title"><h2>我的豆子</h2></div><button class="card" data-act="c-scanbag" style="color:inherit;display:block;width:100%;text-align:left"><b>${ic('camera')} 拍豆袋登记你的豆子</b><div class="faint">自动识别产区、处理法、烘焙日期，算养豆窗口，冲煮时一键带入</div></button>`}
       <div class="sec-title"><h2>知识地图</h2><a href="#/c/wiki">全部 ›</a></div>
       <div class="chips scroll">${(C.layers || []).map(l => `<a class="chip" href="#/c/wiki#${encodeURIComponent(l.name)}">${esc(l.name)}</a>`).join('')}</div>
       <div class="sec-title"><h2>一页速查</h2></div>
@@ -190,18 +190,29 @@ window.PINE_COFFEE_INIT = api => {
         <label class="span2">风味<input class="txt" name="flavor" value="${esc(v.flavor || '')}" placeholder="如 柑橘、红茶、焦糖（可用风味轮挑）"></label>
         <label class="span2">下次调整<input class="txt" name="next" value="${esc(v.next || '')}" placeholder="如 研磨细一格"></label>
       </div>
-      <div class="stars row" style="margin:10px 0">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-star="${n}" class="${n <= v.rating ? 'on' : ''}">★</button>`).join('')}</div>
+      <div class="row" style="justify-content:space-between;margin:10px 0"><div class="stars row">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-star="${n}" class="${n <= v.rating ? 'on' : ''}">★</button>`).join('')}</div>
+        <button type="button" class="bottle-photo sm" data-lphoto>${v.photo ? `<img data-img="${v.photo}" alt="">` : ic('camera')}</button></div>
       <p class="small" id="lgEy" style="color:var(--gold2)"></p>
-      <div class="sheet-foot">${ex ? `<button class="btn" data-del>${ic('trash')}删除</button>` : ''}<button class="btn primary grow" data-save>保存</button></div>`);
-    let rating = v.rating;
+      <div class="sheet-foot">${ex ? `<button class="btn" data-del>${ic('trash')}</button><button class="btn" data-sharecard>${ic('image')}卡片</button>` : ''}<button class="btn primary grow" data-save>保存</button></div>`);
+    let rating = v.rating, pendingPhoto = null;
+    V && V.img.hydrate(s);
     const f = n => s.querySelector(`[name=${n}]`);
     const ey = () => { const t = num(f('tds').value), w = num(f('water').value), d = num(f('dose').value); $('#lgEy', s).textContent = t && w && d ? `萃取率 EY ≈ ${fmt(t * w / d)}%（${f('method').value === 'espresso' || (d && w / d < 4) ? '这里的“水量”请填液重' : '手冲请填液重更准确'}）` : ''; };
     ['tds', 'water', 'dose'].forEach(n => f(n).oninput = ey); ey();
-    s.addEventListener('click', e => {
+    s.addEventListener('click', async e => {
+      if (e.target.closest('[data-sharecard]')) {
+        const b = ex, bean = S.beans.find(x => x.id === b.beanId);
+        const blob = await V.card({ title: methodName(b.method), sub: b.beanName || '', tag: b.date || '', color: '#6b4226', photo: b.photo ? await V.img.get(b.photo) : null,
+          rows: [['粉量', b.dose ? b.dose + ' g' : '—'], ['水量 / 液重', b.water ? b.water + ' g' : '—'], ['粉水比', b.ratio ? '1:' + b.ratio : '—'], ['研磨', b.grind || '—'], ['水温', b.temp ? b.temp + '℃' : '—'], ['时间', b.time ? fmtSec(b.time) : '—'], ...(b.tds ? [['TDS / EY', `${b.tds}% / ${b.dose && b.water ? fmt(b.tds * b.water / b.dose) + '%' : '—'}`]] : []), ['评分', '★'.repeat(b.rating || 0) || '—']],
+          lines: [b.flavor ? '风味：' + b.flavor : '', bean && bean.origin ? `${bean.origin}${bean.process ? ' · ' + bean.process : ''}` : ''].filter(Boolean), footer: 'Pine Coffee' });
+        await V.shareImage(blob, `pine-brew-${b.date || 'log'}.jpg`, methodName(b.method)); return;
+      }
+      if (e.target.closest('[data-lphoto]')) { const file = await V.pick({}); if (file) { pendingPhoto = file; $('[data-lphoto]', s).innerHTML = `<img src="${URL.createObjectURL(file)}" alt="">`; } return; }
       const st = e.target.closest('[data-star]'); if (st) { rating = +st.dataset.star; $$('[data-star]', s).forEach(b => b.classList.toggle('on', +b.dataset.star <= rating)); }
       if (e.target.closest('[data-del]')) { if (!confirm('删除这条记录？')) return; S.brews = S.brews.filter(x => x.id !== editId); save(); closeSheet(); render(); }
       if (e.target.closest('[data-save]')) {
-        const o = { id: ex ? ex.id : uid(), rating };
+        const o = { id: ex ? ex.id : uid(), rating, photo: ex ? ex.photo : '' };
+        if (pendingPhoto) { const blob = await V.compress(pendingPhoto, 900); const pid = 'brew-' + o.id + '-' + Date.now().toString(36); await V.img.put(pid, blob); if (o.photo) V.img.del(o.photo); o.photo = pid; }
         ['method', 'date', 'beanId', 'grind', 'flavor', 'next'].forEach(n => o[n] = f(n).value.trim());
         ['dose', 'water', 'temp', 'time', 'tds'].forEach(n => o[n] = num(f(n).value));
         o.ratio = o.dose && o.water ? Math.round(o.water / o.dose * 10) / 10 : null;
@@ -213,7 +224,7 @@ window.PINE_COFFEE_INIT = api => {
     });
   }
   route(/^\/c\/logs$/, () => topbar('冲煮日志') + (S.brews.length ? `<p class="faint" style="margin-top:-6px">共 ${S.brews.length} 杯 · 平均 ${fmt(S.brews.filter(b => b.rating).reduce((a, b) => a + b.rating, 0) / Math.max(1, S.brews.filter(b => b.rating).length))} 星</p><div class="list">${S.brews.map(b => `<button class="rc" data-act="c-logedit" data-id="${b.id}" style="text-align:left;width:100%">
-      <div class="sw c-sw">${ic('drip')}</div><div class="grow"><div class="t"><b>${esc(methodName(b.method))}</b><i>${esc(b.date || '')}</i></div>
+      <div class="sw c-sw">${b.photo ? `<img data-img="${b.photo}" class="sw-img" alt="">` : ic('drip')}</div><div class="grow"><div class="t"><b>${esc(methodName(b.method))}</b><i>${esc(b.date || '')}</i></div>
       <div class="ings">${esc([b.beanName, b.dose && b.water && `${fmt(b.dose)}g:${fmt(b.water)}g`, b.grind && '研磨 ' + b.grind, b.temp && b.temp + '℃', b.time && fmtSec(b.time)].filter(Boolean).join(' · '))}</div>
       ${b.flavor || b.next ? `<div class="ings">${esc([b.flavor, b.next && '下次：' + b.next].filter(Boolean).join(' · '))}</div>` : ''}</div>
       <div class="abv"><b>${'★'.repeat(b.rating || 0) || '—'}</b><span>${b.tds && b.dose && b.water ? 'EY ' + fmt(b.tds * b.water / b.dose) + '%' : ''}</span></div></button>`).join('')}</div>`
@@ -344,24 +355,29 @@ window.PINE_COFFEE_INIT = api => {
   }
   function beanCard(b) {
     const st = beanStatus(b);
-    return `<button class="rc" data-act="c-beanedit" data-id="${b.id}" style="text-align:left;width:100%"><div class="sw c-sw">${ic('bean')}</div>
+    return `<button class="rc" data-act="c-beanedit" data-id="${b.id}" style="text-align:left;width:100%"><div class="sw c-sw">${b.photo ? `<img data-img="${b.photo}" class="sw-img" alt="">` : ic('bean')}</div>
       <div class="grow"><div class="t"><b>${esc(b.name)}</b><i>${esc(b.roaster || '')}</i></div><div class="ings">${esc([b.origin, b.process, b.variety, b.roastLevel].filter(Boolean).join(' · '))}</div>
       <div class="tags"><span class="tag ${st.c}">${esc(st.t)}</span></div></div>
       <div class="abv"><b>${b.left != null ? fmt(b.left) + 'g' : ''}</b><span>${b.left != null && b.weight ? '剩余' : ''}</span></div></button>`;
   }
   route(/^\/c\/mybeans$/, () => {
     const on = S.beans.filter(b => !b.done), off = S.beans.filter(b => b.done);
-    return topbar('我的豆子', true, `<button class="btn sm" data-act="c-beanedit">${ic('plus')}添加</button>`) +
+    return topbar('我的豆子', true, `<button class="icon-btn" data-act="c-scanbag" title="拍豆袋识别">${ic('camera')}</button><button class="btn sm" data-act="c-beanedit">${ic('plus')}添加</button>`) +
       `<p class="faint" style="margin-top:-6px">养豆窗口参考：手冲 3–7 天、意式 7–14 天、冷萃 1–3 天；开袋后好喝窗口约两三周，冷冻可延长到 2–3 个月（知识库第 09、28 章）。</p>
       ${on.length ? `<div class="list">${on.map(beanCard).join('')}</div>` : `<div class="empty">${ic('bean')}<p>还没有豆子。添加后，冲煮时可以直接选择，剩余量会自动扣减。</p></div>`}
       ${off.length ? `<div class="sec-title"><h2>喝完的</h2></div><div class="list">${off.map(beanCard).join('')}</div>` : ''}`;
   }, 'c-me');
-  act('c-beanedit', el => {
-    const ex = el.dataset.id ? S.beans.find(b => b.id === el.dataset.id) : null;
-    const v = ex || { roast: '', use: '手冲' };
+  act('c-beanedit', el => beanSheet(el.dataset.id));
+  function beanSheet(id, preset = {}) {
+    const ex = id ? S.beans.find(b => b.id === id) : null;
+    const v = Object.assign({ roast: '', use: '手冲' }, preset, ex || {});
     const origins = (BE.origins || []).map(o => o.zh);
     const procs = (BE.processes || []).map(p => p.zh);
-    const s = sheet(`<h3>${ex ? '编辑豆子' : '添加豆子'}</h3><div class="lgrid">
+    let pendingFile = preset._file || null;
+    const s = sheet(`<h3>${ex ? '编辑豆子' : '添加豆子'}</h3>
+      <div class="row" style="gap:12px;align-items:center;margin-bottom:10px"><button class="bottle-photo" data-bp>${v.photo ? `<img data-img="${v.photo}" alt="">` : pendingFile ? `<img src="${URL.createObjectURL(pendingFile)}" alt="">` : `${ic('camera')}<span>照片</span>`}</button>
+        <div class="grow faint small">${preset._scanned ? '已根据豆袋照片预填，请核对后保存。' : '可以拍豆袋，自动识别产区、处理法、烘焙日期。'}${!ex ? `<br><button class="btn sm" data-scanbag style="margin-top:6px">${ic('camera')}拍豆袋识别</button>` : ''}</div></div>
+      <div class="lgrid">
       <label class="span2">名称<input class="txt" name="name" value="${esc(v.name || '')}" placeholder="如 耶加雪菲 G1 水洗"></label>
       <label>烘焙商<input class="txt" name="roaster" value="${esc(v.roaster || '')}"></label>
       <label>产区<input class="txt" name="origin" list="olist" value="${esc(v.origin || '')}"><datalist id="olist">${origins.map(o => `<option value="${esc(o)}">`).join('')}</datalist></label>
@@ -374,17 +390,24 @@ window.PINE_COFFEE_INIT = api => {
       <label>净重 g<input class="txt" name="weight" inputmode="decimal" value="${v.weight ?? ''}"></label>
       <label>剩余 g<input class="txt" name="left" inputmode="decimal" value="${v.left ?? ''}"></label>
       <label>价格 元<input class="txt" name="price" inputmode="decimal" value="${v.price ?? ''}"></label>
+      <label>海拔<input class="txt" name="altitude" value="${esc(v.altitude || '')}"></label>
+      <label>条码<input class="txt" name="barcode" value="${esc(v.barcode || '')}" placeholder="可扫码填入"></label>
       <label class="span2">风味描述 / 笔记<input class="txt" name="notes" value="${esc(v.notes || '')}"></label>
       <label class="row span2" style="gap:8px"><input type="checkbox" name="frozen" ${v.frozen ? 'checked' : ''}> 冷冻保存中</label>
       <label class="row span2" style="gap:8px"><input type="checkbox" name="done" ${v.done ? 'checked' : ''}> 已喝完</label></div>
-      <div class="sheet-foot">${ex ? `<button class="btn" data-del>${ic('trash')}</button><a class="btn" href="#/c/brew?bean=${ex.id}" data-act="close">去冲</a>` : ''}<button class="btn primary grow" data-save>保存</button></div>`);
+      <div class="sheet-foot">${ex ? `<button class="btn" data-del>${ic('trash')}</button><a class="btn" href="#/c/brew?bean=${ex.id}" data-act="close">去冲</a>` : ''}<button class="btn" data-code>${ic('scan')}</button><button class="btn primary grow" data-save>保存</button></div>`);
+    V && V.img.hydrate(s);
     const f = n => s.querySelector(`[name=${n}]`);
-    s.addEventListener('click', e => {
-      if (e.target.closest('[data-del]')) { if (!confirm('删除这支豆子？')) return; S.beans = S.beans.filter(b => b !== ex); save(); closeSheet(); render(); }
+    s.addEventListener('click', async e => {
+      if (e.target.closest('[data-scanbag]')) { closeSheet(); setTimeout(scanBag, 230); return; }
+      if (e.target.closest('[data-bp]')) { const file = await V.pick({}); if (file) { pendingFile = file; $('[data-bp]', s).innerHTML = `<img src="${URL.createObjectURL(file)}" alt="">`; } }
+      if (e.target.closest('[data-code]')) { const file = await V.pick({ camera: true }); if (file) { toast('识别条码中…'); const c = await V.barcode(file).catch(() => null); if (c) { f('barcode').value = c; toast('条码：' + c); } else toast('没有识别到条码'); } }
+      if (e.target.closest('[data-del]')) { if (!confirm('删除这支豆子？')) return; if (ex.photo) V.img.del(ex.photo); S.beans = S.beans.filter(b => b !== ex); save(); closeSheet(); render(); }
       if (e.target.closest('[data-save]')) {
         if (!f('name').value.trim()) return toast('请填写名称');
         const o = ex || { id: uid() };
-        ['name', 'roaster', 'origin', 'process', 'variety', 'roastLevel', 'use', 'roast', 'opened', 'notes'].forEach(n => o[n] = f(n).value.trim());
+        if (pendingFile) { const blob = await V.compress(pendingFile, 720); const pid = 'bean-' + o.id + '-' + Date.now().toString(36); await V.img.put(pid, blob); if (o.photo) V.img.del(o.photo); o.photo = pid; }
+        ['name', 'roaster', 'origin', 'process', 'variety', 'roastLevel', 'use', 'roast', 'opened', 'notes', 'altitude', 'barcode'].forEach(n => o[n] = f(n).value.trim());
         ['weight', 'left', 'price'].forEach(n => o[n] = num(f(n).value));
         if (o.left == null && o.weight != null && !ex) o.left = o.weight;
         o.frozen = f('frozen').checked; o.done = f('done').checked;
@@ -392,7 +415,64 @@ window.PINE_COFFEE_INIT = api => {
         save(); closeSheet(); render();
       }
     });
-  });
+  }
+
+  // ---------------------------------------------------------------- 识图：豆袋 / 咖啡知识
+  const V = window.PineVision;
+  const PROC_WORDS = [['水洗', 'washed', 'lavado'], ['日晒', 'natural', 'dry process', '自然处理'], ['蜜处理', 'honey', 'pulped natural'], ['厌氧', 'anaerobic'], ['湿刨', 'wet hulled', 'giling basah'], ['二氧化碳浸渍', 'carbonic maceration'], ['酒桶', 'barrel'], ['红蜜', 'red honey'], ['黑蜜', 'black honey'], ['黄蜜', 'yellow honey'], ['白蜜', 'white honey']];
+  let COFCAND = null;
+  function coffeeCandidates() {
+    if (COFCAND) return COFCAND;
+    const o = [], vr = [], pr = [], all = [];
+    (BE.origins || []).forEach(x => { o.push({ names: [x.zh, x.en], item: { t: 'origin', x, region: '' } }); (x.regions || []).forEach(r => o.push({ names: [r.zh, r.en].filter(n => n && n.length >= 2), item: { t: 'origin', x, region: r.zh } })); });
+    (BE.varieties || []).forEach(x => vr.push({ names: [x.zh, ...String(x.en || '').split(/[\/,，]/).map(s => s.trim())].filter(n => n && n.length >= 2), item: x }));
+    (BE.processes || []).forEach(x => pr.push({ names: [x.zh, x.en].filter(Boolean), item: x.zh }));
+    PROC_WORDS.forEach(w => pr.push({ names: w, item: w[0] }));
+    METHODS.forEach(m => all.push({ names: [m.zh, m.en].filter(n => n && n.length >= 2), item: ['冲煮', m.zh, '#/c/brew/' + m.id] }));
+    DRINKS.forEach(d => all.push({ names: [d.zh, d.en].filter(n => n && n.length >= 2), item: ['饮品', d.zh, '#/c/d/' + d.id] }));
+    (C.glossary || []).forEach(g => all.push({ names: [g.zh, g.en].filter(n => n && n.length >= 2), item: ['术语', `${g.zh}：${g.def}`, '#/c/glossary?q=' + encodeURIComponent(g.zh)] }));
+    return (COFCAND = { o, vr, pr, all });
+  }
+  function bagGuess(text) {
+    const c = coffeeCandidates(), ex = V.extract(text);
+    const om = V.match(text, c.o, { min: 6 }), vm = V.match(text, c.vr, { min: 6 }), pm = V.match(text, c.pr, { min: 4 });
+    const org = om[0] && om[0].item;
+    const g = {
+      origin: org ? org.x.zh : '', region: org ? org.region : '', variety: vm[0] ? vm[0].item.zh : '', process: pm[0] ? pm[0].item : '',
+      roast: ex.date || '', weight: ex.weight || null, altitude: ex.altitude || '',
+    };
+    const lvl = text.match(/浅烘|中浅烘|中烘|中深烘|深烘|light roast|medium roast|dark roast/i); if (lvl) g.roastLevel = lvl[0];
+    g.name = [g.origin, g.region, g.variety, g.process].filter(Boolean).join(' ');
+    return { g, om, vm, pm };
+  }
+  let LAST_GUESS = null;
+  function scanBag() {
+    api.scanFlow({
+      title: '拍豆袋识别', hint: '对准豆袋上的产区、处理法、烘焙日期拍清楚。识别在本机完成，照片不上传。',
+      onText: text => {
+        const { g, om } = bagGuess(text); LAST_GUESS = g;
+        const row = (l, v) => v ? `<dt>${l}</dt><dd>${esc(String(v))}</dd>` : '';
+        const any = Object.entries(g).some(([k, v]) => v && k !== 'name');
+        return (any ? `<div class="card" style="margin:0 0 10px"><h3>识别结果</h3><dl class="kv">${row('产区', g.origin)}${row('小产区', g.region)}${row('品种', g.variety)}${row('处理法', g.process)}${row('烘焙度', g.roastLevel)}${row('烘焙日期', g.roast)}${row('重量', g.weight && g.weight + ' g')}${row('海拔', g.altitude)}</dl>
+          <button class="btn primary block" data-act="c-beanfromscan" style="margin-top:10px">${ic('plus')}用这些信息添加豆子</button></div>` : '')
+          + (om.filter(m => m.item.x.id !== (om[0] && om[0].item.x.id)).length ? `<p class="faint small">也可能是：${uniq(om.filter(m => m.item.x.id !== om[0].item.x.id).map(m => m.item)).slice(0, 4).map(m => `<a href="#/c/origin/${m.item.x.id}">${esc(m.item.x.zh)}${m.item.region ? ' ' + esc(m.item.region) : ''}</a>`).join('、')}</p>` : '')
+          + (!any ? `<button class="btn block" data-act="c-beanfromscan">仍然用这张照片手动添加</button>` : '');
+      },
+      onBarcode: code => { const b = S.beans.find(x => x.barcode === code); if (b) { closeSheet(); setTimeout(() => beanSheet(b.id), 230); } else { closeSheet(); setTimeout(() => beanSheet(null, { barcode: code, _file: api.scanFile() }), 230); } },
+    });
+  }
+  act('c-beanfromscan', () => { const g = LAST_GUESS || {}; closeSheet(); setTimeout(() => beanSheet(null, Object.assign({}, g, { _file: api.scanFile(), _scanned: true })), 230); });
+  act('c-scanbag', () => scanBag());
+  act('c-scan', () => api.scanFlow({
+    title: '识图查找', hint: '拍菜单、豆袋、书页或器具上的文字，找出相关的冲煮法、饮品、产区与术语。',
+    onText: text => {
+      const c = coffeeCandidates();
+      const om = V.match(text, c.o, { min: 6 }).slice(0, 6), am = V.match(text, c.all, { min: 6 }).slice(0, 24);
+      return (om.length ? `<div class="fgroup"><h4>产区</h4>${om.map(m => `<a class="ing-item" href="#/c/origin/${m.item.x.id}"><span><b>${esc(m.item.x.zh)}</b>${m.item.region ? ' · ' + esc(m.item.region) : ''}</span><span>›</span></a>`).join('')}</div>` : '')
+        + (am.length ? `<div class="fgroup"><h4>找到</h4>${am.map(m => `<a class="ing-item" href="${m.item[2]}"><span><span class="tag gold">${m.item[0]}</span> ${esc(m.item[1].slice(0, 60))}</span><span>›</span></a>`).join('')}</div>` : '');
+    },
+    onBarcode: code => { const b = S.beans.find(x => x.barcode === code); if (b) { closeSheet(); setTimeout(() => beanSheet(b.id), 230); } else toast('还没有登记这个条码的豆子'); },
+  }));
 
   // ---------------------------------------------------------------- 工具：粉水比
   route(/^\/c\/tool\/ratio$/, () => {

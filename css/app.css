@@ -423,6 +423,29 @@ html[data-mode="coffee"] .stats { margin-top: 0; }
 .toc a { display: block; padding: 5px 0; color: var(--text); font-size: 14px; }
 .toc a.toc-3 { padding-left: 16px; color: var(--text2); font-size: 13px; }
 
+/* ---------- 图片：识图、酒库、照片 ---------- */
+.sc-prev { width: 100%; max-height: 260px; object-fit: contain; border-radius: 14px; background: var(--card2); display: block; }
+.bottle-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.bottle { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); text-align: left; color: var(--text); min-width: 0; }
+.bottle img, .bottle .ph { width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 10px; background: var(--card2); }
+.bottle .ph { display: grid; place-items: center; color: var(--text3); }
+.bottle .ph svg { width: 36px; height: 36px; }
+.bottle b { font-size: 13px; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.bottle span { font-size: 11.5px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bottle .lvl { display: block; height: 4px; border-radius: 2px; background: var(--card2); overflow: hidden; }
+.bottle .lvl em { display: block; height: 100%; background: var(--gold); }
+.bottle-photo { width: 84px; height: 84px; flex: none; border-radius: 14px; border: 1px dashed var(--line); background: var(--card2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--text3); font-size: 12px; overflow: hidden; }
+.bottle-photo svg { width: 26px; height: 26px; }
+.bottle-photo img { width: 100%; height: 100%; object-fit: cover; }
+.bottle-photo.sm { width: 48px; height: 48px; border-radius: 10px; }
+.bottle-photo.sm svg { width: 20px; height: 20px; }
+.photo-row { display: flex; gap: 8px; overflow-x: auto; margin-top: 10px; }
+.photo-row button { flex: none; }
+.photo-row img { width: 96px; height: 96px; object-fit: cover; border-radius: 12px; display: block; }
+.sw-img { width: 100%; height: 100%; object-fit: cover; position: absolute; inset: 0; }
+.rc .sw { position: relative; }
+img[data-img]:not(.ok) { opacity: 0; }
+
 /* ---------- 我的 ---------- */
 .menu a, .menu button { display: flex; align-items: center; gap: 12px; padding: 13px 2px; border-bottom: 1px solid var(--line); color: var(--text); width: 100%; text-align: left; }
 .menu a:last-child, .menu button:last-child { border-bottom: 0; }

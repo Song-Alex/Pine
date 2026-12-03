@@ -44,6 +44,10 @@
     cup: '<path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H16M7 3c-1 1.5 1 2 0 3.5M11 3c-1 1.5 1 2 0 3.5"/>',
     bean: '<ellipse cx="12" cy="12" rx="6.5" ry="9" transform="rotate(35 12 12)"/><path d="M9 6c3 3 0 9 6 12"/>',
     swapmode: '<path d="M4 7h13l-3-3M20 17H7l3 3"/>',
+    camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+    scan: '<path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3"/><path d="M8 9v6M11 9v6M13.5 9v6M16 9v6"/>',
+    image: '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M20 16l-5-5-8 8"/>',
+    bottle: '<path d="M10 2h4v3l1.5 2.5V20a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2V7.5L10 5z"/><path d="M8.5 12h7"/>',
     barrel: '<path d="M7 3h10c1.5 2.5 2 5.5 2 9s-.5 6.5-2 9H7c-1.5-2.5-2-5.5-2-9s.5-6.5 2-9z"/><path d="M5.4 8h13.2M5.4 16h13.2"/>',
     globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9S14.5 18.5 12 21c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z"/>',
   };
@@ -55,7 +59,7 @@
   const DEF_SET = { unit: 'ml', theme: 'auto', flex: true, staples: true, brands: true, age: false };
   let store;
   try { store = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { store = {}; }
-  store = Object.assign({ favs: [], notes: {}, rate: {}, made: {}, hist: [], bar: [], mine: [], party: [], tried: {} }, store);
+  store = Object.assign({ favs: [], notes: {}, rate: {}, made: {}, hist: [], bar: [], mine: [], party: [], tried: {}, bottles: [], photos: {} }, store);
   store.set = Object.assign({}, DEF_SET, store.set || {});
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { toast('存储空间不可用，本次修改不会被保存'); } };
 
@@ -392,6 +396,7 @@
         if (h !== lastHash && !h.startsWith('/search')) window.scrollTo(0, 0);
         lastHash = h;
         AFTER.forEach(f => f()); AFTER.length = 0;
+        if (window.PineVision && app.querySelector('img[data-img]')) window.PineVision.img.hydrate(app);
         return;
       }
     }
@@ -428,7 +433,7 @@
     const smart = [['easy', '新手入门', '≤4 种材料，无需自制'], ['fresh', '清爽气泡', '高球 · 菲士 · Spritz'], ['aperitif', '餐前开胃', '低度 · 微苦 · 起泡'],
       ['dessert', '餐后甜点', '奶香 · 咖啡 · 坚果'], ['zero', '无酒精', '人人都能喝'], ['hot', '热饮', '冬日暖身']];
     return `<div class="hello"><div class="logo">${LOGO}<h1 class="serif">Pine</h1><a class="mode-switch" href="#/c">${ic('swapmode')}Coffee</a></div><p>${greet}</p></div>
-      <a class="search" href="#/search?focus=1">${ic('find')}<input placeholder="搜酒名、材料、品牌…" readonly tabindex="-1"></a>
+      <div class="row"><a class="search grow" href="#/search?focus=1">${ic('find')}<input placeholder="搜酒名、材料、品牌…" readonly tabindex="-1"></a><button class="icon-btn" data-act="scan-cocktail" title="识图">${ic('camera')}</button></div>
       <div class="gap"></div>
       <div class="hero-pick" style="background:${grad(pm.color)}" data-act="open" data-id="${esc(p.id)}">
         <span class="lbl">今晚来一杯</span>
@@ -570,7 +575,7 @@
     after(bindSearch);
     return `<div class="filter-bar">
       <div class="row"><label class="search grow">${ic('find')}<input id="q" type="search" placeholder="酒名 / 材料 / 品牌，空格分隔多个" value="${esc(F.q)}" enterkeyhint="search" autocomplete="off"></label>
-      <button class="icon-btn" data-act="filters">${ic('filter')}</button></div>
+      <button class="icon-btn" data-act="scan-cocktail" title="识图">${ic('camera')}</button><button class="icon-btn" data-act="filters">${ic('filter')}</button></div>
       <div class="chips scroll" id="active"></div></div>
       <div class="result-head"><span id="count"></span>
       <select id="sort">${[['def', '默认排序'], ['name', '按名称'], ['abvUp', '酒精度 低→高'], ['abvDown', '酒精度 高→低'], ['few', '材料少优先'], ['recent', '最近看过']].map(([k, v]) => `<option value="${k}" ${F.sort === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
@@ -728,6 +733,8 @@
         ${(r.variants || []).map(v => v.ref && BY[v.ref] ? `<a class="var-item" href="#/r/${v.ref}"><b>${esc(v.t)} ›</b><p>${esc(v.d)}</p></a>` : `<div class="var-item"><b>${esc(v.t)}</b><p>${esc(v.d)}</p></div>`).join('')}
         ${related.map(v => `<a class="var-item" href="#/r/${v.id}"><b>源自：${esc(v.zh)} ›</b></a>`).join('')}
         ${fam && fam.slots.length ? `<a class="var-item" href="#/wiki/families#${fam.id}"><b>${esc(fam.zh)}骨架 ›</b><p>${esc(fam.core)}：${esc(fam.ratio)}。换掉任意一个位置的材料，就是一款新酒。</p></a>` : ''}</div>` : ''}
+      <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">我的照片</h3><button class="btn sm" data-act="photo-add" data-id="${esc(id)}">${ic('camera')}添加</button></div>
+        ${(store.photos[id] || []).length ? `<div class="photo-row">${store.photos[id].map(p => `<button data-act="photo-view" data-id="${esc(id)}" data-img="${p}"><img data-img="${p}" alt=""></button>`).join('')}</div>` : '<p class="faint small" style="margin:6px 0 0">给你调的这杯拍张照，记录在这里（只存在本机）。</p>'}</div>
       <div class="card"><h3>我的笔记</h3>
         <div class="stars row" style="margin-bottom:8px">${[1, 2, 3, 4, 5].map(n => `<button class="${n <= rate ? 'on' : ''}" data-act="rate" data-id="${esc(id)}" data-n="${n}">★</button>`).join('')}</div>
         <textarea class="note" id="note" placeholder="例如：下次糖浆减 5ml；客人喜欢多一点柠檬">${esc(store.notes[id] || '')}</textarea>
@@ -884,7 +891,7 @@
     const used = new Set(ALL.flatMap(r => r.ings.map(x => x.i)).flatMap(i => [i, ...anc(i)]));
     const byCat = D.cats.map(([c, l]) => [c, l, D.ingredients.filter(x => x.cat === c && used.has(x.id) && !['other', 'citrus', 'liqueur_other'].includes(x.id))]).filter(x => x[2].length);
     after(() => { const s = $('#barQ'); s && (s.oninput = () => { const t = s.value.trim().toLowerCase(); $$('[data-bar-item]').forEach(b => { b.classList.toggle('hide', t && !b.dataset.barItem.includes(t)); }); $$('.cat-block').forEach(d => { if (t) d.open = true; }); }); });
-    return topbar('我的吧台', false, `<span class="faint">${BAR.size} 种</span>`) +
+    return topbar('我的吧台', false, `<a class="btn sm" href="#/cellar">${ic('bottle')}酒库 ${store.bottles.length}</a><button class="icon-btn" data-act="scan-cocktail" title="拍酒标">${ic('camera')}</button>`) + `<p class="faint" style="margin:-6px 0 10px">${BAR.size} 种材料 · 拍酒标可自动认出品牌并加入</p>` +
       (BAR.size ? `<div class="bar-sum">
         <a href="#/bar?v=can" class="${barView === 'can' ? 'on' : ''}"><b>${bs.can.length}</b><span>现在就能调</span></a>
         <a href="#/bar?v=one" class="${barView === 'one' ? 'on' : ''}"><b>${bs.one.length}</b><span>只差 1 样</span></a>
@@ -1149,10 +1156,160 @@
       el => el.addEventListener('click', e => { if (e.target.closest('a')) closeSheet(); }));
   }
 
+  // ================================================================= 识图（拍照 / 相册 / 条码）
+  const V = window.PineVision;
+  const XA = {};   // 识图与酒库的动作，在动作表 A 建好后合并进去
+  let SCAN_FILE = null;
+  // 通用识图弹层：onText(text) 返回结果 HTML；onBarcode(code) 处理条码
+  function scanFlow(o) {
+    if (!V) return toast('此浏览器不支持图片功能');
+    const s = sheet(`<h3>${o.title}</h3>${o.hint ? `<p class="faint" style="margin-top:-6px">${o.hint}</p>` : ''}
+      <div class="row wrap"><button class="btn primary" data-sc="cam">${ic('camera')}拍照</button><button class="btn" data-sc="lib">${ic('image')}从相册选</button>${o.onBarcode ? `<button class="btn" data-sc="code">${ic('scan')}扫条码</button>` : ''}</div>
+      <div id="scBody" style="margin-top:12px"></div>`);
+    s.addEventListener('click', async e => {
+      const b = e.target.closest('[data-sc]'); if (!b) return;
+      const f = await V.pick({ camera: b.dataset.sc === 'cam' || b.dataset.sc === 'code' }); if (!f) return;
+      SCAN_FILE = f;
+      const body = $('#scBody', s), prev = URL.createObjectURL(f);
+      body.innerHTML = `<img class="sc-prev" src="${prev}" alt=""><div class="meter" style="margin:10px 0 4px"><i id="scBar" style="width:3%"></i></div><p class="faint small" id="scMsg">准备中…</p>`;
+      const msg = t => { const m = $('#scMsg', s); m && (m.textContent = t); };
+      if (b.dataset.sc === 'code') {
+        msg('识别条码中…');
+        let code = null; try { code = await V.barcode(f); } catch (err) { }
+        if (!code) { msg('没有识别到条码：靠近一点、对准条码、保持光线充足再试'); return; }
+        msg('条码：' + code); o.onBarcode(code, f, s); return;
+      }
+      try {
+        const r = await V.ocr(f, { onProgress: (p, t) => { const bar = $('#scBar', s); bar && (bar.style.width = Math.max(3, p * 100) + '%'); msg(t + (p ? ` ${Math.round(p * 100)}%` : '')); } });
+        body.innerHTML = `<img class="sc-prev" src="${prev}" alt=""><label class="small faint" style="display:block;margin-top:10px">识别到的文字（不准时可以直接修改，再点“重新匹配”）<textarea class="note" id="scText">${esc(r.text)}</textarea></label>
+          <button class="btn sm" id="scRe">重新匹配</button><div id="scRes" style="margin-top:12px"></div>`;
+        const run = () => { $('#scRes', s).innerHTML = o.onText($('#scText', s).value, f, s) || '<p class="faint">没有匹配到。可以修改上面的文字后重试，或手动搜索。</p>'; };
+        $('#scRe', s).onclick = run; run();
+      } catch (err) {
+        console.error(err);
+        msg('识别引擎加载失败。第一次使用需要联网下载（约 10MB），之后可离线使用。');
+      }
+    });
+    return s;
+  }
+  // 品牌 / 材料 / 配方候选
+  let CAND = null;
+  function cocktailCandidates() {
+    if (CAND) return CAND;
+    const brands = [], ings = [], recs = [];
+    SP.forEach(s => (s.brands || []).forEach((b, k) => brands.push({ names: [b.zh, b.en, ...(b.products || []).map(p => String(p).replace(/\d+(\.\d+)?\s*%.*$/, '').trim())].filter(Boolean), item: { s: s.id, k } })));
+    D.ingredients.forEach(x => { if (x.id === 'other' || x.id === 'citrus') return; ings.push({ names: [x.zh, x.en, ...(x.aliases || []), ...(x.brands || []).flatMap(b => b.split(/(?<=[一-鿿）)])\s+(?=[A-Za-z])/))].filter(n => n && n.length >= 2), item: x.id }); });
+    ALL.forEach(r => recs.push({ names: [r.zh.length >= 2 ? r.zh : '', r.en && r.en.length >= 4 ? r.en : ''].filter(Boolean), item: r.id }));
+    return (CAND = { brands, ings, recs });
+  }
+  function cocktailScanResult(text) {
+    const c = cocktailCandidates(), ex = V.extract(text);
+    const rc = V.match(text, c.recs, { min: 6, fuzzy: false }).slice(0, 30);
+    // 酒单上的酒名（如 Espresso Martini）先从文字里去掉，避免被误认成品牌或材料
+    let rest = text;
+    rc.forEach(m => { const r = BY[m.item]; [r.zh, r.en].filter(Boolean).forEach(n => { rest = rest.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), ' '); }); if (m.hit) rest = rest.replace(new RegExp(m.hit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), ' '); });
+    const taken = new Set();
+    const br = V.match(rest, c.brands, { min: 6, taken }).slice(0, 6);
+    const ig = V.match(rest, c.ings, { min: 6, taken }).filter(m => !br.some(b => (SPI[b.item.s].brands[b.item.k].ingId) === m.item)).slice(0, 6);
+    let h = '';
+    if (ex.abv || ex.ml) h += `<p class="small" style="margin:0 0 8px">标签信息：${[ex.abv && `酒精度 ${ex.abv}%`, ex.ml && `容量 ${ex.ml}ml`].filter(Boolean).join(' · ')}</p>`;
+    if (br.length) h += `<div class="fgroup"><h4>可能是这些品牌</h4>${br.map(m => { const s = SPI[m.item.s], b = s.brands[m.item.k]; return `<div class="ing-item"><button class="grow" style="text-align:left" data-act="brand" data-s="${s.id}" data-k="${m.item.k}"><b>${esc(b.zh || b.en)}</b> <span class="faint">${esc(b.zh && b.en ? b.en : '')}</span><br><span class="faint small">${esc([s.zh, b.style, b.owner].filter(Boolean).join(' · '))} · 匹配“${esc(m.hit)}”</span></button><button class="btn sm" data-act="bottle-new" data-s="${s.id}" data-k="${m.item.k}" data-abv="${ex.abv || ''}" data-ml="${ex.ml || ''}">加入酒库</button></div>`; }).join('')}</div>`;
+    if (ig.length) h += `<div class="fgroup"><h4>材料</h4>${ig.map(m => `<div class="ing-item"><button class="grow" style="text-align:left" data-act="ing" data-id="${m.item}"><b>${ingName(m.item)}</b> <span class="faint small">匹配“${esc(m.hit)}”</span></button><button class="btn sm" data-act="bottle-new" data-ing="${m.item}" data-abv="${ex.abv || ''}" data-ml="${ex.ml || ''}">加入酒库</button></div>`).join('')}</div>`;
+    if (rc.length) h += `<div class="fgroup"><h4>${rc.length >= 3 ? '这像一份酒单，找到这些鸡尾酒' : '鸡尾酒'}</h4><div class="list">${rc.map(m => card(BY[m.item])).join('')}</div></div>`;
+    return h;
+  }
+  function barcodeHit(code) {
+    const b = store.bottles.find(x => x.barcode === code);
+    if (b) { closeSheet(); go('#/cellar'); setTimeout(() => bottleSheet(b.id), 200); return true; }
+    return false;
+  }
+  XA['scan-cocktail'] = () => scanFlow({
+    title: '识图', hint: '拍酒瓶正标找品牌、加入酒库；拍酒单找配方。识别在手机本地完成，图片不会上传。',
+    onText: cocktailScanResult,
+    onBarcode: (code, f, s) => { if (barcodeHit(code)) return; $('#scBody', s).insertAdjacentHTML('beforeend', `<p class="small">酒库里还没有这个条码。</p><div class="row"><button class="btn primary sm" data-act="bottle-new" data-code="${esc(code)}">新建酒瓶并绑定</button></div>`); },
+  });
+
+  // ================================================================= 我的酒库（具体到每一瓶）
+  const bottleIng = b => b.ingId || (b.brand && (SPI[b.brand.s] || {}).brands && (SPI[b.brand.s].brands[b.brand.k] || {}).ingId) || '';
+  route(/^\/cellar$/, () => {
+    const list = store.bottles;
+    after(() => V && V.img.hydrate($('#app')));
+    const groups = uniq(list.map(b => (ING[bottleIng(b)] && CAT_L[ING[bottleIng(b)].cat]) || '其他'));
+    return topbar('我的酒库', true, `<button class="icon-btn" data-act="scan-cocktail" title="识图">${ic('camera')}</button>`) +
+      `<p class="muted" style="margin-top:-6px">具体到每一瓶：照片、余量、开瓶日期、条码。登记一瓶，对应的材料会自动加入吧台。</p>
+      <div class="row wrap" style="margin-bottom:12px"><button class="btn primary sm" data-act="scan-cocktail">${ic('camera')}拍酒标添加</button><button class="btn sm" data-act="bottle-new">${ic('plus')}手动添加</button><button class="btn sm" data-act="bottle-scan">${ic('scan')}扫码查找</button></div>
+      ${list.length ? groups.map(g => `<div class="sec-title"><h2>${esc(g)}</h2></div><div class="bottle-grid">${list.filter(b => ((ING[bottleIng(b)] && CAT_L[ING[bottleIng(b)].cat]) || '其他') === g).map(b => `<button class="bottle" data-act="bottle-edit" data-id="${b.id}">
+          ${b.photo ? `<img data-img="${b.photo}" alt="">` : `<span class="ph">${ic('bottle')}</span>`}
+          <b>${esc(b.name)}</b><span>${esc(ingName(bottleIng(b)) || '')}</span>
+          ${b.left != null ? `<i class="lvl"><em style="width:${b.left}%"></em></i>` : ''}</button>`).join('')}</div>`).join('')
+        : `<div class="empty">${ic('bottle')}<p>还没有登记酒瓶。拍一下酒标，Pine 会尝试认出品牌。</p></div>`}`;
+  }, 'bar');
+  function bottleSheet(id, preset = {}) {
+    const ex = id ? store.bottles.find(b => b.id === id) : null;
+    const v = Object.assign({ left: 100 }, preset, ex || {});
+    const brand = v.brand && SPI[v.brand.s] ? SPI[v.brand.s].brands[v.brand.k] : null;
+    const s = sheet(`<h3>${ex ? '编辑酒瓶' : '添加酒瓶'}</h3>
+      <div class="row" style="gap:12px;align-items:flex-start;margin-bottom:10px"><button class="bottle-photo" data-bp>${v.photo ? `<img data-img="${v.photo}" alt="">` : `${ic('camera')}<span>照片</span>`}</button>
+        <div class="grow">${brand ? `<p class="small" style="margin:0">品牌：<b>${esc(brand.zh || brand.en)}</b> <span class="faint">${esc(brand.en || '')}</span></p><p class="faint small" style="margin:2px 0 0">${esc([brand.owner, brand.country].filter(Boolean).join(' · '))}</p>` : '<p class="faint small" style="margin:0">没有关联品牌。可以拍酒标识别，或只选材料类别。</p>'}</div></div>
+      <div class="lgrid">
+        <label class="span2">名称<input class="txt" name="name" value="${esc(v.name || (brand ? (brand.zh || brand.en) : ''))}" placeholder="如 必富达伦敦干金 700ml"></label>
+        <label class="span2">材料类别（用于吧台匹配）<select class="txt" name="ingId"><option value="">（选择）</option>${D.cats.filter(([c]) => ['spirit', 'liqueur', 'amaro', 'vermouth', 'wine', 'bitters', 'syrup', 'mixer'].includes(c)).map(([c, l]) => `<optgroup label="${l}">${D.ingredients.filter(x => x.cat === c && x.id !== 'other').map(x => `<option value="${x.id}" ${x.id === (v.ingId || (brand && brand.ingId)) ? 'selected' : ''}>${x.zh}</option>`).join('')}</optgroup>`).join('')}</select></label>
+        <label>容量 ml<input class="txt" name="ml" inputmode="decimal" value="${v.ml ?? ''}"></label>
+        <label>酒精度 %<input class="txt" name="abv" inputmode="decimal" value="${v.abv ?? ''}"></label>
+        <label>开瓶日期<input class="txt" type="date" name="opened" value="${esc(v.opened || '')}"></label>
+        <label>价格 元<input class="txt" name="price" inputmode="decimal" value="${v.price ?? ''}"></label>
+        <label class="span2">余量 <output id="lv">${v.left}%</output><input type="range" name="left" min="0" max="100" step="5" value="${v.left}" style="accent-color:var(--gold)"></label>
+        <label class="span2">条码<input class="txt" name="barcode" value="${esc(v.barcode || '')}" placeholder="可扫码自动填入"></label>
+        <label class="span2">笔记<input class="txt" name="notes" value="${esc(v.notes || '')}"></label></div>
+      <div class="sheet-foot">${ex ? `<button class="btn" data-del>${ic('trash')}</button>` : ''}<button class="btn" data-code>${ic('scan')}扫码</button><button class="btn primary grow" data-save>保存</button></div>`);
+    V && V.img.hydrate(s);
+    let photo = v.photo || '', pendingFile = preset._file || null;
+    if (pendingFile) { const u = URL.createObjectURL(pendingFile); $('[data-bp]', s).innerHTML = `<img src="${u}" alt="">`; }
+    const f = n => s.querySelector(`[name=${n}]`);
+    f('left').oninput = () => { $('#lv', s).textContent = f('left').value + '%'; };
+    s.addEventListener('click', async e => {
+      if (e.target.closest('[data-bp]')) { const file = await V.pick({}); if (file) { pendingFile = file; $('[data-bp]', s).innerHTML = `<img src="${URL.createObjectURL(file)}" alt="">`; } }
+      if (e.target.closest('[data-code]')) { const file = await V.pick({ camera: true }); if (file) { toast('识别条码中…'); const c = await V.barcode(file).catch(() => null); if (c) { f('barcode').value = c; toast('条码：' + c); } else toast('没有识别到条码'); } }
+      if (e.target.closest('[data-del]')) { if (!confirm('删除这瓶酒的记录？')) return; if (ex.photo) V.img.del(ex.photo); store.bottles = store.bottles.filter(b => b !== ex); save(); closeSheet(); render(); }
+      if (e.target.closest('[data-save]')) {
+        if (!f('name').value.trim()) return toast('请填写名称');
+        const o = ex || { id: 'b' + Date.now().toString(36), added: new Date().toISOString().slice(0, 10) };
+        if (pendingFile) { const blob = await V.compress(pendingFile, 720); const pid = 'bottle-' + o.id + '-' + Date.now().toString(36); await V.img.put(pid, blob); if (o.photo) V.img.del(o.photo); photo = pid; }
+        Object.assign(o, { name: f('name').value.trim(), ingId: f('ingId').value, ml: num(f('ml').value), abv: num(f('abv').value), opened: f('opened').value, price: num(f('price').value), left: +f('left').value, barcode: f('barcode').value.trim(), notes: f('notes').value.trim(), photo, brand: v.brand || o.brand });
+        if (!ex) store.bottles.unshift(o);
+        if (o.ingId && !BAR.has(o.ingId)) { BAR.add(o.ingId); store.bar = [...BAR]; }
+        save(); closeSheet(); toast(o.ingId ? `已保存，${ingName(o.ingId)}已加入吧台` : '已保存'); if (location.hash.startsWith('#/cellar')) render(); else go('#/cellar');
+      }
+    });
+  }
+  const num = v => { const n = parseFloat(v); return isNaN(n) ? null : n; };
+  XA['bottle-new'] = el => {
+    const d = el.dataset, pre = { _file: SCAN_FILE };
+    if (d.s) { pre.brand = { s: d.s, k: +d.k }; pre.ingId = (SPI[d.s].brands[+d.k] || {}).ingId || (SPI[d.s].ingIds || [])[0] || ''; }
+    if (d.ing) pre.ingId = d.ing;
+    if (d.abv) pre.abv = +d.abv; if (d.ml) pre.ml = +d.ml; if (d.code) { pre.barcode = d.code; }
+    // 从识图结果进来才带上刚拍的照片；手动添加不带
+    if (!d.s && !d.ing && !d.code) pre._file = null;
+    SCAN_FILE = null;
+    closeSheet(); setTimeout(() => bottleSheet(null, pre), 230);
+  };
+  XA['bottle-edit'] = el => bottleSheet(el.dataset.id);
+  XA['bottle-scan'] = async () => { const f = await V.pick({ camera: true }); if (!f) return; toast('识别条码中…'); const c = await V.barcode(f).catch(() => null); if (!c) return toast('没有识别到条码'); if (!barcodeHit(c)) { toast('酒库里没有这个条码，可以新建'); bottleSheet(null, { barcode: c, _file: f }); } };
+
+  // 配方的“我的照片”
+  XA['photo-add'] = async el => {
+    const id = el.dataset.id; const f = await V.pick({}); if (!f) return;
+    const blob = await V.compress(f, 900); const pid = 'r-' + id + '-' + Date.now().toString(36);
+    await V.img.put(pid, blob); (store.photos[id] = store.photos[id] || []).unshift(pid); save(); render();
+  };
+  XA['photo-view'] = async el => { const u = await V.img.url(el.dataset.img); sheet(`<img src="${u}" style="width:100%;border-radius:14px"><div class="sheet-foot"><button class="btn" data-act="photo-del" data-id="${esc(el.dataset.id)}" data-img="${el.dataset.img}">${ic('trash')}删除照片</button></div>`); };
+  XA['photo-del'] = el => { if (!confirm('删除这张照片？')) return; V.img.del(el.dataset.img); store.photos[el.dataset.id] = (store.photos[el.dataset.id] || []).filter(x => x !== el.dataset.img); save(); closeSheet(); render(); };
+
   // ================================================================= 我的
   route(/^\/me$/, () => {
     const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
     return topbar('我的', false) + `<div class="card menu">
+      <a href="#/cellar">${ic('bottle')}<span class="grow">我的酒库</span><span>${store.bottles.length}</span></a>
       <a href="#/list/favs">${ic('heart')}<span class="grow">我的收藏</span><span>${store.favs.length}</span></a>
       <a href="#/list/want">${ic('star')}<span class="grow">想试清单</span><span>${Object.values(store.tried).filter(v => v === 'want').length}</span></a>
       <a href="#/list/liked">${ic('heartf')}<span class="grow">试过喜欢</span><span>${Object.values(store.tried).filter(v => v === 'liked').length}</span></a>
@@ -1288,8 +1445,18 @@
   }
 
   // ---------------------------------------------------------------- 备份
-  function exportData() {
-    const blob = new Blob([JSON.stringify({ app: 'pine', at: new Date().toISOString(), data: store }, null, 1)], { type: 'application/json' });
+  // 备份包含照片：IndexedDB 里的图片转成 dataURL 一起导出
+  async function exportData() {
+    const images = {};
+    if (window.PineVision) {
+      try {
+        for (const k of await PineVision.img.keys()) {
+          const b = await PineVision.img.get(k);
+          if (b) images[k] = await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(b); });
+        }
+      } catch (e) { }
+    }
+    const blob = new Blob([JSON.stringify({ app: 'pine', v: 2, at: new Date().toISOString(), data: store, images }, null, 1)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `pine-backup-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
@@ -1303,6 +1470,17 @@
         store.bar = uniq([...store.bar, ...(d.bar || [])]); BAR = new Set(store.bar);
         Object.assign(store.notes, d.notes || {}); Object.assign(store.rate, d.rate || {}); Object.assign(store.made, d.made || {}); Object.assign(store.tried, d.tried || {});
         const ids = new Set(store.mine.map(m => m.id)); (d.mine || []).forEach(m => { if (!ids.has(m.id)) store.mine.push(m); });
+        const mergeBy = (a, b) => { const s = new Set(a.map(x => x.id)); return [...a, ...(b || []).filter(x => !s.has(x.id))]; };
+        store.bottles = mergeBy(store.bottles, d.bottles);
+        Object.entries(d.photos || {}).forEach(([k, v]) => { store.photos[k] = uniq([...(store.photos[k] || []), ...v]); });
+        if (d.coffee) {
+          const c = store.coffee = store.coffee || {};
+          ['beans', 'brews', 'cups', 'suppliers'].forEach(k => { c[k] = mergeBy(c[k] || [], d.coffee[k]); });
+          c.favs = uniq([...(c.favs || []), ...(d.coffee.favs || [])]);
+          c.profile = Object.assign({}, d.coffee.profile || {}, c.profile || {});
+          c.caff = c.caff || d.coffee.caff || [];
+        }
+        if (j.images && window.PineVision) Object.entries(j.images).forEach(([k, u]) => { fetch(u).then(r => r.blob()).then(b => PineVision.img.put(k, b)).catch(() => { }); });
         save(); reindex(); render(); toast('导入完成');
       } catch (e) { toast('文件格式不正确'); }
     };
@@ -1343,10 +1521,21 @@
     ing: el => ingSheet(el.dataset.id),
     swaps: el => { const id = decodeURIComponent(location.hash.split('/r/')[1]); swapSheet(BY[id], +el.dataset.k); },
     close: () => closeSheet(),
-    share: async () => {
+    share: () => sheet(`<h3>分享</h3><div class="row wrap"><button class="btn primary" data-act="share-card">${ic('image')}生成图片卡片</button><button class="btn" data-act="share-text">${ic('share')}发送文字配方</button></div>
+      <p class="faint small" style="margin-top:10px">图片卡片会带上你在“我的照片”里最新的一张。</p>`),
+    'share-text': async () => {
+      closeSheet();
       const id = decodeURIComponent(location.hash.split('/r/')[1]); const r = BY[id];
       const text = `${r.zh} ${r.en || ''}\n` + r.ings.map(x => `· ${ingName(x.i)} ${amtText(x)}`).join('\n') + `\n${(r.methods || []).map(methodL).join(' → ')} · ${glassL(r.glass)}${r.garnish ? ' · 装饰：' + r.garnish : ''}\n—— 来自 Pine`;
       try { if (navigator.share) await navigator.share({ title: r.zh, text }); else { await navigator.clipboard.writeText(text); toast('配方已复制'); } } catch (e) { }
+    },
+    'share-card': async () => {
+      const id = decodeURIComponent(location.hash.split('/r/')[1]); const r = BY[id], m = M(r);
+      toast('正在生成卡片…');
+      const photo = (store.photos[id] || [])[0] ? await V.img.get(store.photos[id][0]) : null;
+      const blob = await V.card({ title: r.zh, sub: r.en, tag: `${fmt(m.a.abv)}% · ${(r.methods || []).map(x => METHOD_EN[x]).join(' + ')} · ${glassL(r.glass)}`, color: m.color === '#d8cfb6' ? '#3e6b53' : m.color, photo,
+        rows: r.ings.map(x => [ingName(x.i), amtText(x)]), lines: [r.garnish ? '装饰：' + r.garnish : ''].filter(Boolean), footer: 'Pine Cocktail · 理性饮酒' });
+      closeSheet(); const res = await V.shareImage(blob, `pine-${id}.jpg`, r.zh); if (res === 'saved') toast('卡片已保存');
     },
     'party-add': el => { const id = el.dataset.id; const p = store.party.find(x => x.id === id); if (p) p.n++; else store.party.push({ id, n: 1 }); save(); toast(`已加入派对清单 <u>查看</u>`, () => go('#/party')); },
     'party-n': el => { const p = store.party.find(x => x.id === el.dataset.id); p.n = Math.max(0, p.n + +el.dataset.d); store.party = store.party.filter(x => x.n > 0); save(); render(); },
@@ -1373,6 +1562,7 @@
     install: installGuide,
     export: exportData,
   };
+  Object.assign(A, XA);
   document.addEventListener('click', e => {
     const el = e.target.closest('[data-act]');
     if (!el) return;
@@ -1411,7 +1601,7 @@
   if (window.PINE_COFFEE_INIT) {
     try {
       window.PINE_COFFEE_INIT({ route, ic, esc, $, $$, uniq, fmt, sheet, closeSheet, toast, store, save, topbar, after, go, render, refLinks, grad,
-        act: (name, fn) => { A[name] = fn; }, stopTimers, P });
+        act: (name, fn) => { A[name] = fn; }, stopTimers, P, scanFlow: o => scanFlow(o), scanFile: () => SCAN_FILE });
     } catch (e) { console.error('Coffee 板块加载失败', e); }
   }
   function registerSW() {
