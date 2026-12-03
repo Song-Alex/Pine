@@ -40,6 +40,10 @@
     quiz: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17h.01"/>',
     leaf: '<path d="M5 19c0-9 6-14 15-15-1 9-6 15-15 15z"/><path d="M5 19l8-8"/>',
     check: '<path d="M5 12l5 5 9-10"/>',
+    drip: '<path d="M5 4h14l-4 7H9z"/><path d="M12 11v2"/><path d="M7 14h10v3a4 4 0 0 1-4 4h-2a4 4 0 0 1-4-4z"/>',
+    cup: '<path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H16M7 3c-1 1.5 1 2 0 3.5M11 3c-1 1.5 1 2 0 3.5"/>',
+    bean: '<ellipse cx="12" cy="12" rx="6.5" ry="9" transform="rotate(35 12 12)"/><path d="M9 6c3 3 0 9 6 12"/>',
+    swapmode: '<path d="M4 7h13l-3-3M20 17H7l3 3"/>',
     barrel: '<path d="M7 3h10c1.5 2.5 2 5.5 2 9s-.5 6.5-2 9H7c-1.5-2.5-2-5.5-2-9s.5-6.5 2-9z"/><path d="M5.4 8h13.2M5.4 16h13.2"/>',
     globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9S14.5 18.5 12 21c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z"/>',
   };
@@ -356,6 +360,22 @@
   const ROUTES = [];
   const route = (re, fn, tab) => ROUTES.push({ re, fn, tab });
   let lastHash = '';
+  // 三种模式：launch 启动选择页 / cocktail 调酒 / coffee 咖啡（路由以 /c 开头）
+  const modeOf = path => path === '/' ? 'launch' : /^\/c(\/|$)/.test(path) ? 'coffee' : 'cocktail';
+  const TABS = {
+    cocktail: [['home', '#/home', '发现', 'home'], ['find', '#/search', '找酒', 'find'], ['barrel', '#/spirits', '基酒', 'spirits'], ['bar', '#/bar', '吧台', 'bar'], ['book', '#/wiki', '百科', 'wiki'], ['user', '#/me', '我的', 'me']],
+    coffee: [['home', '#/c', '首页', 'c-home'], ['drip', '#/c/brew', '冲煮', 'c-brew'], ['cup', '#/c/drinks', '饮品', 'c-drinks'], ['bean', '#/c/beans', '豆子', 'c-beans'], ['book', '#/c/wiki', '百科', 'c-wiki'], ['user', '#/c/me', '我的', 'c-me']],
+  };
+  let curMode = '';
+  function setMode(mode) {
+    if (mode === curMode) return;
+    curMode = mode;
+    document.documentElement.dataset.mode = mode;
+    $('#tabs').innerHTML = (TABS[mode] || []).map(([i, h, l, t]) => `<a href="${h}" data-tab="${t}">${ic(i)}<span>${l}</span></a>`).join('');
+    $('#tabs').classList.toggle('hide', !TABS[mode]);
+    applyTheme();
+    if (mode === 'cocktail') ageGate(); else { const g = $('.age-gate'); g && g.remove(); }
+  }
   function render() {
     const h = location.hash.slice(1) || '/';
     let [path, qs] = h.split('?');
@@ -366,6 +386,7 @@
       if (m) {
         const app = $('#app');
         stopTimers();
+        setMode(modeOf(path));
         app.innerHTML = `<div class="page">${r.fn(m.slice(1).map(decodeURIComponent), q)}</div>`;
         $$('.tabbar a').forEach(a => a.classList.toggle('on', a.dataset.tab === r.tab));
         if (h !== lastHash && !h.startsWith('/search')) window.scrollTo(0, 0);
@@ -386,7 +407,18 @@
     pool = pool && pool.length ? pool : ALL.filter(r => r.src !== 'mine' && !r.batch);
     return pool[Math.floor(Math.random() * pool.length)];
   }
-  route(/^\/$/, () => {
+  // ================================================================= 启动选择页
+  route(/^\/$/, () => `<div class="launch">
+      <div class="launch-head">${LOGO}<h1 class="serif">Pine</h1><p>今天想喝点什么？</p></div>
+      <a class="launch-card lc-cocktail" href="#/home">
+        <svg viewBox="0 0 120 120" class="lc-art"><path d="M22 28h76L62 70v26M42 100h40" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M34 40h52L60 66z" fill="currentColor" opacity=".35"/><circle cx="84" cy="22" r="7" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+        <div><b class="serif">Cocktail</b><span>调酒 · 配方 · 吧台 · 基酒百科</span></div><i>›</i></a>
+      <a class="launch-card lc-coffee" href="#/c">
+        <svg viewBox="0 0 120 120" class="lc-art"><path d="M24 50h60v18a26 26 0 0 1-26 26h-8a26 26 0 0 1-26-26z" fill="currentColor" opacity=".35"/><path d="M24 50h60v18a26 26 0 0 1-26 26h-8a26 26 0 0 1-26-26zM84 56h6a10 10 0 0 1 0 20h-8M18 104h78" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M44 22c-6 8 6 10 0 20M58 18c-6 8 6 10 0 20" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>
+        <div><b class="serif">Coffee</b><span>咖啡 · 冲煮 · 饮品 · 豆子百科</span></div><i>›</i></a>
+      <p class="faint" style="text-align:center;margin-top:18px">两个板块的收藏和记录都只保存在这台设备上</p></div>`, 'none');
+
+  route(/^\/home$/, () => {
     if (!pickId || !BY[pickId]) pickId = randomPick().id;
     const p = BY[pickId], pm = M(p);
     const hr = new Date().getHours();
@@ -395,7 +427,7 @@
     const colls = [['classic', '经典鸡尾酒', '历久弥新的标准配方'], ['signature', '创意特调', '浸泡 · 奶洗 · 低温慢煮']];
     const smart = [['easy', '新手入门', '≤4 种材料，无需自制'], ['fresh', '清爽气泡', '高球 · 菲士 · Spritz'], ['aperitif', '餐前开胃', '低度 · 微苦 · 起泡'],
       ['dessert', '餐后甜点', '奶香 · 咖啡 · 坚果'], ['zero', '无酒精', '人人都能喝'], ['hot', '热饮', '冬日暖身']];
-    return `<div class="hello"><div class="logo">${LOGO}<h1 class="serif">Pine</h1></div><p>${greet}</p></div>
+    return `<div class="hello"><div class="logo">${LOGO}<h1 class="serif">Pine</h1><a class="mode-switch" href="#/c">${ic('swapmode')}Coffee</a></div><p>${greet}</p></div>
       <a class="search" href="#/search?focus=1">${ic('find')}<input placeholder="搜酒名、材料、品牌…" readonly tabindex="-1"></a>
       <div class="gap"></div>
       <div class="hero-pick" style="background:${grad(pm.color)}" data-act="open" data-id="${esc(p.id)}">
@@ -1138,6 +1170,8 @@
         <label class="row" style="justify-content:space-between;padding:6px 0"><span>显示原配方品牌</span><input type="checkbox" data-set="brands" ${store.set.brands ? 'checked' : ''}></label>
         <div class="row" style="justify-content:space-between;padding:6px 0"><span>吧台替代宽容度</span><div class="seg">${Object.entries(TOL_L).map(([k, v]) => `<button class="${store.set.tol === k ? 'on' : ''}" data-act="tol" data-v="${k}">${v}</button>`).join('')}</div></div></div>
       <div class="card menu">
+        <a href="#/c">${ic('swapmode')}<span class="grow">切换到 Coffee 咖啡</span></a>
+        <a href="#/">${ic('home')}<span class="grow">回到启动选择页</span></a>
         <button data-act="install">${ic('phone')}<span class="grow">添加到主屏幕</span><span>${standalone ? '已安装' : ''}</span></button>
         <button data-act="export">${ic('download')}<span class="grow">导出备份（收藏/吧台/配方/笔记）</span></button>
         <label style="display:flex;align-items:center;gap:12px;padding:13px 2px;cursor:pointer">${ic('upload')}<span class="grow">导入备份</span><input type="file" accept="application/json,.json" id="importFile" class="hide"></label></div>
@@ -1229,7 +1263,7 @@
   function onMotion(e) {
     const a = e.accelerationIncludingGravity; if (!a) return;
     const f = Math.abs(a.x) + Math.abs(a.y) + Math.abs(a.z);
-    if (f > 38 && Date.now() - lastShake > 1200) { lastShake = Date.now(); if (location.hash === '' || location.hash === '#/') { pickId = randomPick().id; try { navigator.vibrate && navigator.vibrate(60); } catch (x) { } render(); } }
+    if (f > 38 && Date.now() - lastShake > 1200) { lastShake = Date.now(); if (location.hash === '#/home') { pickId = randomPick().id; try { navigator.vibrate && navigator.vibrate(60); } catch (x) { } render(); } }
   }
   async function enableMotion() {
     if (motionOn) { toast('摇一摇已开启，摇动手机即可换一杯'); return; }
@@ -1277,7 +1311,7 @@
 
   // ---------------------------------------------------------------- 事件
   const A = {
-    back: () => history.length > 1 ? history.back() : go('#/'),
+    back: () => history.length > 1 ? history.back() : go(curMode === 'coffee' ? '#/c' : '#/home'),
     open: el => go('#/r/' + el.dataset.id),
     shuffle: (el, e) => { e.stopPropagation(); pickId = randomPick().id; render(); },
     motion: enableMotion,
@@ -1359,17 +1393,26 @@
     const t = store.set.theme;
     if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme = t;
     const dark = t === 'dark' || (t === 'auto' && !matchMedia('(prefers-color-scheme: light)').matches);
-    $('meta[name=theme-color]').setAttribute('content', dark ? '#0e1311' : '#f5f1e8');
+    const coffee = document.documentElement.dataset.mode === 'coffee';
+    $('meta[name=theme-color]').setAttribute('content', coffee ? (dark ? '#16100c' : '#f6efe6') : (dark ? '#0e1311' : '#f5f1e8'));
   }
 
   // ---------------------------------------------------------------- 启动
   function ageGate() {
-    if (store.set.age) return;
+    if (store.set.age || $('.age-gate')) return;
     const el = document.createElement('div'); el.className = 'age-gate';
-    el.innerHTML = `${LOGO}<h1 class="serif">Pine</h1><p class="muted">调酒配方 · 吧台助手 · 离线可用</p><p>本应用包含酒精饮品内容，<br>请确认你已年满 18 周岁。</p>
-      <button class="btn primary" style="min-width:220px">我已年满 18 岁，进入</button><p class="faint">理性饮酒 · 饮酒不开车</p>`;
-    el.querySelector('button').onclick = () => { store.set.age = true; save(); el.remove(); };
+    el.innerHTML = `${LOGO}<h1 class="serif">Pine Cocktail</h1><p class="muted">调酒配方 · 吧台助手 · 离线可用</p><p>调酒板块包含酒精饮品内容，<br>请确认你已年满 18 周岁。</p>
+      <button class="btn primary" style="min-width:220px" data-ok>我已年满 18 岁，进入</button><button class="btn" style="min-width:220px" data-no>返回</button><p class="faint">理性饮酒 · 饮酒不开车</p>`;
+    el.querySelector('[data-ok]').onclick = () => { store.set.age = true; save(); el.remove(); };
+    el.querySelector('[data-no]').onclick = () => { el.remove(); go('#/'); };
     document.body.appendChild(el);
+  }
+  // 供 Coffee 板块（js/coffee-app.js）使用的公共工具
+  if (window.PINE_COFFEE_INIT) {
+    try {
+      window.PINE_COFFEE_INIT({ route, ic, esc, $, $$, uniq, fmt, sheet, closeSheet, toast, store, save, topbar, after, go, render, refLinks, grad,
+        act: (name, fn) => { A[name] = fn; }, stopTimers, P });
+    } catch (e) { console.error('Coffee 板块加载失败', e); }
   }
   function registerSW() {
     if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
@@ -1386,10 +1429,7 @@
   reindex();
   applyTheme();
   matchMedia('(prefers-color-scheme: light)').addEventListener && matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme);
-  $('#tabs').innerHTML = [['home', '#/', '发现', 'home'], ['find', '#/search', '找酒', 'find'], ['barrel', '#/spirits', '基酒', 'spirits'], ['bar', '#/bar', '吧台', 'bar'], ['book', '#/wiki', '百科', 'wiki'], ['user', '#/me', '我的', 'me']]
-    .map(([i, h, l, t]) => `<a href="${h}" data-tab="${t}">${ic(i)}<span>${l}</span></a>`).join('');
   window.addEventListener('hashchange', () => { closeSheet(); render(); });
   render();
-  ageGate();
   registerSW();
 })();

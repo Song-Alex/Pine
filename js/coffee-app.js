@@ -1,0 +1,697 @@
+/* Pine Coffee 板块：冲煮、饮品、豆子、百科与实用工具（数据来自 js/coffee.js） */
+window.PINE_COFFEE_INIT = api => {
+  'use strict';
+  const { route, ic, esc, $, $$, sheet, closeSheet, toast, store, save, topbar, after, go, act, fmt, uniq, render, grad } = api;
+  const C = window.PINE_COFFEE || { articles: [], glossary: [], sources: {}, layers: [] };
+  const B = C.brew || {};
+  const METHODS = B.methods || [];
+  const DRINKS = (Array.isArray(C.drinks) ? C.drinks : []).filter(d => d && d.id && d.id !== '_method');
+  const BE = C.beans || {};
+  const K = C.knowledge || {};
+  const ART = Object.fromEntries((C.articles || []).map(a => [a.no, a]));
+  store.coffee = Object.assign({ beans: [], brews: [], cups: [], suppliers: [], profile: {}, favs: [], caff: [], set: { voice: false, halfLife: 5, limit: 400 } }, store.coffee || {});
+  const S = store.coffee;
+  S.set = Object.assign({ voice: false, halfLife: 5, limit: 400 }, S.set || {});
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const today = () => new Date().toISOString().slice(0, 10);
+  const days = d => d ? Math.floor((Date.now() - new Date(d + 'T00:00:00').getTime()) / 864e5) : null;
+  const num = v => { const n = parseFloat(v); return isNaN(n) ? null : n; };
+  const srcChips = src => (src || []).length ? `<p class="refs">来源编号：${src.map(c => { const s = C.sources[c]; return s && s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" title="${esc(s.name)}">${esc(c)}</a>` : `<span title="${esc(s ? s.name : '')}">${esc(c)}</span>`; }).join(' · ')}</p>` : '';
+  const list = (arr, f) => (arr || []).map(f).join('');
+  const toArr = v => Array.isArray(v) ? v : v ? [v] : [];
+  const txt = v => typeof v === 'string' ? v : v == null ? '' : Array.isArray(v) ? v.join('、') : typeof v === 'object' ? Object.values(v).join(' ') : String(v);
+
+  // ---------------------------------------------------------------- 首页
+  const TOOLS = [
+    ['timer', '冲煮计时', '#/c/brew?timer=1', 'clock'], ['ratio', '粉水比', '#/c/tool/ratio', 'calc'], ['ey', '萃取率', '#/c/tool/ey', 'flask'],
+    ['diag', '口味诊断', '#/c/tool/diag', 'quiz'], ['caf', '咖啡因', '#/c/tool/caffeine', 'heart'], ['cup', '杯测表', '#/c/tool/cupping', 'star'],
+    ['wheel', '风味轮', '#/c/tool/wheel', 'globe'], ['gloss', '术语表', '#/c/glossary', 'book'], ['cost', '单杯成本', '#/c/tool/cost', 'cart'],
+  ];
+  route(/^\/c$/, () => {
+    const hr = new Date().getHours();
+    const greet = hr < 6 ? '夜深了，来杯低咖啡因的？' : hr < 11 ? '早上好，今天的第一杯' : hr < 15 ? '午后，适合一杯手冲' : hr < 18 ? '下午好，注意咖啡因别太晚' : '晚上好，可以考虑低因或不喝';
+    const mg = caffeineNow().today;
+    const last = S.brews[0];
+    const fresh = S.beans.filter(b => !b.done).slice(0, 4);
+    const pick = METHODS.length ? METHODS[(new Date().getDate()) % METHODS.length] : null;
+    return `<div class="hello"><div class="logo">${coffeeLogo()}<h1 class="serif">Pine Coffee</h1><a class="mode-switch" href="#/home">${ic('swapmode')}Cocktail</a></div><p>${greet}</p></div>
+      <a class="search" href="#/c/wiki?focus=1">${ic('find')}<input placeholder="搜冲煮法、饮品、产区、术语…" readonly tabindex="-1"></a>
+      <div class="gap"></div>
+      <div class="c-hero">
+        ${last ? `<div class="lbl">上一杯</div><h2 class="serif">${esc(methodName(last.method))}</h2><div class="meta">${esc(last.beanName || '')} · ${fmt(last.dose || 0)}g : ${fmt(last.water || 0)}g · ${esc(last.date || '')}</div>
+          <div class="row" style="margin-top:12px"><a class="btn sm" href="#/c/brew/${esc(last.method)}?dose=${last.dose || ''}&ratio=${last.ratio || ''}">${ic('play')}再冲一次</a><a class="btn sm" href="#/c/logs">冲煮日志</a></div>`
+        : pick ? `<div class="lbl">今天试试</div><h2 class="serif">${esc(pick.zh)}</h2><div class="meta">${esc(pick.summary || pick.principle || '')}</div>
+          <div class="row" style="margin-top:12px"><a class="btn sm" href="#/c/brew/${esc(pick.id)}">${ic('play')}看配方</a></div>` : '<h2>冲煮资料加载中</h2>'}
+      </div>
+      <div class="sec-title"><h2>工具</h2></div>
+      <div class="c-tools">${TOOLS.map(([k, l, h, i]) => `<a href="${h}">${ic(i)}<span>${l}</span></a>`).join('')}</div>
+      <a class="card bar-cta" href="#/c/tool/caffeine" style="color:inherit;margin-top:12px"><div class="num">${Math.round(mg)}</div><div class="grow"><b>今天的咖啡因 mg</b><div class="faint">${mg ? `建议上限 ${S.set.limit}mg（健康成人）` : '记录每杯，看睡前还剩多少'}</div></div><span class="muted">›</span></a>
+      ${fresh.length ? `<div class="sec-title"><h2>我的豆子</h2><a href="#/c/mybeans">管理 ›</a></div><div class="list">${fresh.map(beanCard).join('')}</div>`
+        : `<div class="sec-title"><h2>我的豆子</h2></div><a class="card" href="#/c/mybeans" style="color:inherit;display:block"><b>登记你的豆子</b><div class="faint">自动算烘焙天数和养豆窗口，冲煮时一键带入</div></a>`}
+      <div class="sec-title"><h2>知识地图</h2><a href="#/c/wiki">全部 ›</a></div>
+      <div class="chips scroll">${(C.layers || []).map(l => `<a class="chip" href="#/c/wiki#${encodeURIComponent(l.name)}">${esc(l.name)}</a>`).join('')}</div>
+      <div class="sec-title"><h2>一页速查</h2></div>
+      <a class="card" href="#/c/read/00" style="color:inherit;display:block"><b>冲煮参数、风味诊断、烘焙匹配、健康那条线</b><div class="faint">最常用的数字都在一页</div></a>
+      <p class="faint" style="text-align:center;margin-top:20px">${(C.articles || []).length} 篇专题 · ${METHODS.length} 种冲煮法 · ${DRINKS.length} 款饮品 · ${(BE.origins || []).length} 个产区</p>`;
+  }, 'c-home');
+  function coffeeLogo() { return `<svg viewBox="0 0 64 64"><path d="M10 26h38v10a17 17 0 0 1-17 17h-4A17 17 0 0 1 10 36z" fill="#c8935a"/><path d="M48 30h4a7 7 0 0 1 0 14h-6" fill="none" stroke="#c8935a" stroke-width="4"/><path d="M24 8c-4 5 4 7 0 13M33 6c-4 5 4 7 0 13" fill="none" stroke="#ecc18c" stroke-width="3" stroke-linecap="round"/></svg>`; }
+
+  // ---------------------------------------------------------------- 冲煮法
+  const methodName = id => (METHODS.find(m => m.id === id) || {}).zh || id || '自定义';
+  route(/^\/c\/brew$/, (_, q) => {
+    const cats = uniq(METHODS.map(m => m.cat || '其他'));
+    if (q.timer) after(() => toast('选一种冲煮法，进入后点“开始冲煮”'));
+    return topbar('冲煮', false) + `<p class="muted" style="margin-top:-6px">${METHODS.length} 种冲煮法：标准配方、分段步骤、计时器，冲完一键记录。</p>
+      <div class="row wrap" style="margin-bottom:6px"><a class="btn sm" href="#/c/tool/ratio">${ic('calc')}粉水比</a><a class="btn sm" href="#/c/tool/ey">${ic('flask')}萃取率</a><a class="btn sm" href="#/c/tool/diag">${ic('quiz')}口味诊断</a><a class="btn sm" href="#/c/espresso">意式调试</a></div>
+      ${cats.map(c => `<div class="sec-title"><h2>${esc(c)}</h2></div><div class="list">${METHODS.filter(m => (m.cat || '其他') === c).map(m => { const p = m.params || {}; return `<a class="rc" href="#/c/brew/${esc(m.id)}">
+        <div class="sw c-sw">${ic(m.cat === '压力' ? 'flask' : m.cat === '浸泡' ? 'cup' : 'drip')}</div>
+        <div class="grow"><div class="t"><b>${esc(m.zh)}</b><i>${esc(m.en || '')}</i></div><div class="ings">${esc([p.ratio, p.tempMin && `${p.tempMin}${p.tempMax ? '–' + p.tempMax : ''}℃`, p.grind].filter(Boolean).join(' · '))}</div></div>
+        <div class="abv"><b>${p.timeSec ? fmtSec(toArr(p.timeSec)[0]) : ''}</b><span>${p.timeSec && toArr(p.timeSec)[1] ? '~' + fmtSec(toArr(p.timeSec)[1]) : ''}</span></div></a>`; }).join('')}</div>`).join('')}
+      ${(B.scenes || []).length ? `<div class="sec-title"><h2>按场景选</h2></div><div class="card">${list(B.scenes, s => `<div class="ing-item" style="align-items:flex-start"><b style="flex:none">${esc(s.scene)}</b><span class="muted small" style="text-align:right">${esc(toArr(s.methods).join('、'))}${s.why ? `<br>${esc(s.why)}` : ''}</span></div>`)}</div>` : ''}
+      ${(B.gear || []).length ? `<a class="card" href="#/c/gear" style="display:block;color:inherit;margin-top:12px"><b>器具图谱与选购</b><div class="faint">磨豆机、滤杯、意式机、秤、水壶…</div></a>` : ''}`;
+  }, 'c-brew');
+  const fmtSec = s => { s = Math.round(+s || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  function baseOf(m) {
+    const p = m.params || {};
+    const dose = num(p.dose) || 20;
+    let ratio = num(p.ratioMin) && num(p.ratioMax) ? (num(p.ratioMin) + num(p.ratioMax)) / 2 : null;
+    if (!ratio && p.ratio) { const r = String(p.ratio).match(/1\s*[:：]\s*([\d.]+)/); if (r) ratio = +r[1]; }
+    const water = num(p.water) || (ratio ? dose * ratio : dose * 15);
+    if (num(p.water) || !ratio) ratio = water / dose;   // 原配方给了水量时以它为准，打开时步骤与原文一致
+    return { dose, water, ratio: Math.round(ratio * 10) / 10 };
+  }
+  let BREW = null;
+  route(/^\/c\/brew\/([\w-]+)$/, ([id], q) => {
+    const m = METHODS.find(x => x.id === id);
+    if (!m) return topbar('冲煮法') + '<div class="empty">没有这种冲煮法</div>';
+    const b = baseOf(m);
+    BREW = { id, dose: num(q.dose) || b.dose, ratio: num(q.ratio) || b.ratio, base: b, beanId: q.bean || '' };
+    const p = m.params || {};
+    after(drawBrewCalc);
+    return topbar(esc(m.zh)) + `<p class="muted" style="margin-top:-6px">${esc(m.en || '')}${m.cat ? ' · ' + esc(m.cat) : ''}</p>
+      ${m.summary ? `<div class="card"><p class="story" style="margin:0">${esc(m.summary)}</p>${m.principle ? `<p class="faint" style="margin:8px 0 0">原理：${esc(m.principle)}</p>` : ''}</div>` : ''}
+      <div class="stats">${[['粉水比', p.ratio || `1:${b.ratio}`], ['水温', p.tempMin ? `${p.tempMin}${p.tempMax ? '–' + p.tempMax : ''}℃` : p.temp || '—'], ['研磨', p.grind || '—'], ['时间', p.timeSec ? toArr(p.timeSec).map(fmtSec).join('–') : p.time || '—']].map(([l, v]) => `<div class="stat"><b>${esc(String(v))}</b><span>${l}</span></div>`).join('')}</div>
+      <div class="card"><h3>按你的量换算</h3>
+        <div class="row" style="gap:10px"><label class="grow">粉量 g<input class="txt" id="bDose" inputmode="decimal" value="${BREW.dose}"></label><label class="grow">粉水比 1:<input class="txt" id="bRatio" inputmode="decimal" value="${BREW.ratio}"></label></div>
+        <input type="range" id="bRatioR" min="2" max="20" step="0.5" value="${BREW.ratio}" style="width:100%;accent-color:var(--gold);margin-top:10px">
+        <p class="small" id="bOut" style="margin:6px 0 0"></p>
+        ${S.beans.filter(x => !x.done).length ? `<label class="small faint" style="display:block;margin-top:8px">用哪支豆子<select class="txt" id="bBean"><option value="">（不指定）</option>${S.beans.filter(x => !x.done).map(x => `<option value="${x.id}" ${BREW.beanId === x.id ? 'selected' : ''}>${esc(x.name)}${x.roast ? `（烘焙第 ${days(x.roast)} 天）` : ''}</option>`).join('')}</select></label>` : ''}</div>
+      <div class="card"><h3>步骤</h3><ol class="steps" id="bSteps"></ol>
+        <div class="row" style="margin-top:10px"><button class="btn primary grow" data-act="c-timer">${ic('play')}开始冲煮</button><button class="btn" data-act="c-log" data-method="${esc(id)}">${ic('edit')}记录</button></div></div>
+      ${(m.tips || []).length ? `<div class="card"><h3>要点</h3>${list(m.tips, t => `<p class="story" style="margin:0 0 6px">· ${esc(txt(t))}</p>`)}</div>` : ''}
+      ${(m.pitfalls || []).length ? `<div class="card"><h3>常见坑</h3>${list(m.pitfalls, t => `<p class="story" style="margin:0 0 6px;color:var(--warn)">· ${esc(txt(t))}</p>`)}</div>` : ''}
+      ${m.conflict ? `<div class="card"><h3>资料中的不同说法</h3>${toArr(m.conflict).map(c => `<p class="story small" style="margin:0 0 6px;color:var(--warn)">· ${esc(txt(c))}</p>`).join('')}</div>` : ''}
+      ${p.tempNote ? `<p class="small faint">水温：${esc(p.tempNote)}</p>` : ''}
+      ${(m.gear || []).length ? `<div class="card"><h3>需要的器具</h3><div class="chips">${list(m.gear, g => `<span class="chip sm">${esc(txt(g))}</span>`)}</div></div>` : ''}
+      ${srcChips(m.src)}
+      <a class="card" href="#/c/read/11" style="display:block;color:inherit"><b>阅读全文：冲煮方法大全</b><div class="faint">原理、配方与坑的完整说明</div></a>`;
+  }, 'c-brew');
+  function scaledSteps(m) {
+    const k = (BREW.dose * BREW.ratio) / (BREW.base.water || 1);
+    // 步骤文字里的克数也按同一比例换算（粉水比不变时，粉量与水量同比缩放）
+    const sc = t => Math.abs(k - 1) < 0.01 || !t ? t : String(t).replace(/(\d+(?:\.\d+)?)\s*g\b/g, (_, n) => `${Math.round(n * k)}g`);
+    return toArr(m.steps).map(s => typeof s === 'string' ? { do: s } : s).map(s => Object.assign({}, s, { do: sc(s.do) }, s.pourTo != null ? { pourTo: Math.round(s.pourTo * k) } : {}));
+  }
+  function drawBrewCalc() {
+    const m = METHODS.find(x => x.id === BREW.id); if (!m || !$('#bOut')) return;
+    const d = $('#bDose'), r = $('#bRatio'), rr = $('#bRatioR');
+    const upd = () => {
+      const water = BREW.dose * BREW.ratio;
+      $('#bOut').innerHTML = `总水量 <b style="color:var(--gold2)">${Math.round(water)} g</b>${m.cat === '压力' && BREW.ratio < 4 ? `（液重目标约 ${Math.round(water)} g）` : ''}`;
+      $('#bSteps').innerHTML = scaledSteps(m).map(s => `<li>${s.t != null ? `<b class="faint">${fmtSec(s.t)}</b> ` : ''}${esc(s.do || '')}${s.pourTo != null ? ` <span class="tag gold">累计 ${s.pourTo} g</span>` : ''}${s.note ? `<br><span class="faint">${esc(s.note)}</span>` : ''}</li>`).join('') || '<li>原文未给出分段步骤，按上方参数操作。</li>';
+    };
+    d.oninput = () => { BREW.dose = num(d.value) || 0; upd(); };
+    r.oninput = () => { BREW.ratio = num(r.value) || 0; rr.value = BREW.ratio; upd(); };
+    rr.oninput = () => { BREW.ratio = +rr.value; r.value = BREW.ratio; upd(); };
+    const bb = $('#bBean'); if (bb) bb.onchange = () => { BREW.beanId = bb.value; };
+    upd();
+  }
+
+  // ---------------------------------------------------------------- 计时器
+  let wake = null, tick = null;
+  function speak(t) { if (!S.set.voice || !window.speechSynthesis) return; try { const u = new SpeechSynthesisUtterance(t); u.lang = 'zh-CN'; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { } }
+  act('c-timer', () => {
+    const m = METHODS.find(x => x.id === BREW.id); if (!m) return;
+    // 资料里大部分分段没有开始秒数：带 t 的段落到点自动切换，其余用“下一段”手动推进
+    const steps = scaledSteps(m);
+    const tsec = toArr((m.params || {}).timeSec).map(Number).filter(Boolean);
+    const total = Math.max(...steps.filter(s => s.t != null).map(s => s.t + 30), ...tsec, 60);
+    const el = document.createElement('div'); el.className = 'stepmode c-timer';
+    document.body.appendChild(el);
+    try { navigator.wakeLock && navigator.wakeLock.request('screen').then(w => wake = w).catch(() => { }); } catch (e) { }
+    let t0 = null, elapsed = 0, running = false, lastIdx = -1, idx = -1;
+    const cur = () => elapsed + (running ? (Date.now() - t0) / 1000 : 0);
+    const draw = () => {
+      const t = cur();
+      if (running) { if (idx < 0 && steps.length) idx = 0; while (steps[idx + 1] && steps[idx + 1].t != null && t >= steps[idx + 1].t) idx++; }
+      const nx = steps[idx + 1];
+      if (idx !== lastIdx && idx >= 0 && running) { lastIdx = idx; try { navigator.vibrate && navigator.vibrate([120, 60, 120]); } catch (e) { } speak((steps[idx].do || '') + (steps[idx].pourTo != null ? `，注水到 ${steps[idx].pourTo} 克` : '')); }
+      el.innerHTML = `<div class="top"><button class="back" data-x="close">${ic('close')}</button><b>${esc(m.zh)}</b><button class="btn sm" data-x="voice">${S.set.voice ? '🔊 语音开' : '🔈 语音关'}</button></div>
+        <div class="progress"><i style="width:${Math.min(100, t / total * 100)}%"></i></div>
+        <div class="body"><div class="timer big">${fmtSec(t)}</div>
+          <div class="n">${idx >= 0 ? `第 ${idx + 1}/${steps.length} 段` : steps.length ? '准备' : ''}</div>
+          <h2>${esc(idx >= 0 ? steps[idx].do || '' : steps.length ? '准备好后点开始，第一段从 0:00 开始' : '这种冲煮法没有分段，按总时间计时')}</h2>
+          ${idx >= 0 && steps[idx].pourTo != null ? `<div class="pour">注水到 <b>${steps[idx].pourTo}</b> g</div>` : ''}
+          ${nx ? `<div class="sub">下一段${nx.t != null ? ` ${fmtSec(nx.t)}（还有 ${Math.max(0, Math.ceil(nx.t - t))} 秒）` : '（完成当前段后点“下一段”）'}：${esc(nx.do || '')}${nx.pourTo != null ? ` → ${nx.pourTo} g` : ''}</div>` : tsec.length ? `<div class="sub">参考总时间 ${tsec.map(fmtSec).join('–')}</div>` : ''}</div>
+        ${nx && running ? `<button class="btn block" data-x="next" style="margin-bottom:10px">下一段 ›</button>` : ''}
+        <div class="ctrl"><button class="btn" data-x="reset">重置</button><button class="btn primary" data-x="go">${running ? '暂停' : t > 0 ? '继续' : '开始'}</button><button class="btn" data-x="done">完成</button></div>`;
+    };
+    const stop = () => { clearInterval(tick); tick = null; try { wake && wake.release(); } catch (e) { } wake = null; try { speechSynthesis.cancel(); } catch (e) { } };
+    el.onclick = e => {
+      const b = e.target.closest('[data-x]'); if (!b) return;
+      const x = b.dataset.x;
+      if (x === 'close') { stop(); el.remove(); }
+      if (x === 'voice') { S.set.voice = !S.set.voice; save(); draw(); }
+      if (x === 'go') { if (running) { elapsed = cur(); running = false; clearInterval(tick); } else { t0 = Date.now(); running = true; tick = setInterval(draw, 250); } draw(); }
+      if (x === 'reset') { running = false; elapsed = 0; lastIdx = -1; idx = -1; clearInterval(tick); draw(); }
+      if (x === 'next' && idx < steps.length - 1) { idx++; draw(); }
+      if (x === 'done') { const secs = Math.round(cur()); stop(); el.remove(); logSheet({ method: BREW.id, dose: BREW.dose, water: Math.round(BREW.dose * BREW.ratio), ratio: BREW.ratio, time: secs, beanId: BREW.beanId }); }
+    };
+    draw();
+  });
+
+  // ---------------------------------------------------------------- 冲煮日志
+  act('c-log', el => logSheet({ method: el.dataset.method || (BREW && BREW.id), dose: BREW && BREW.dose, water: BREW && Math.round(BREW.dose * BREW.ratio), ratio: BREW && BREW.ratio, beanId: BREW && BREW.beanId }));
+  function logSheet(v, editId) {
+    const ex = editId ? S.brews.find(x => x.id === editId) : null;
+    v = Object.assign({ date: today(), rating: 0 }, v || {}, ex || {});
+    const beans = S.beans;
+    const s = sheet(`<h3>${ex ? '编辑' : '记录这一杯'}</h3>
+      <div class="lgrid">
+        <label>冲煮法<select class="txt" name="method">${METHODS.map(m => `<option value="${m.id}" ${m.id === v.method ? 'selected' : ''}>${esc(m.zh)}</option>`).join('')}<option value="custom" ${v.method === 'custom' ? 'selected' : ''}>其他</option></select></label>
+        <label>日期<input class="txt" type="date" name="date" value="${esc(v.date)}"></label>
+        <label class="span2">豆子<select class="txt" name="beanId"><option value="">（不指定）</option>${beans.map(b => `<option value="${b.id}" ${b.id === v.beanId ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
+        <label>粉量 g<input class="txt" name="dose" inputmode="decimal" value="${v.dose ?? ''}"></label>
+        <label>水量/液重 g<input class="txt" name="water" inputmode="decimal" value="${v.water ?? ''}"></label>
+        <label>研磨<input class="txt" name="grind" value="${esc(v.grind || '')}" placeholder="刻度或描述"></label>
+        <label>水温 ℃<input class="txt" name="temp" inputmode="decimal" value="${v.temp ?? ''}"></label>
+        <label>时间 秒<input class="txt" name="time" inputmode="decimal" value="${v.time ?? ''}"></label>
+        <label>TDS %<input class="txt" name="tds" inputmode="decimal" value="${v.tds ?? ''}"></label>
+        <label class="span2">风味<input class="txt" name="flavor" value="${esc(v.flavor || '')}" placeholder="如 柑橘、红茶、焦糖（可用风味轮挑）"></label>
+        <label class="span2">下次调整<input class="txt" name="next" value="${esc(v.next || '')}" placeholder="如 研磨细一格"></label>
+      </div>
+      <div class="stars row" style="margin:10px 0">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-star="${n}" class="${n <= v.rating ? 'on' : ''}">★</button>`).join('')}</div>
+      <p class="small" id="lgEy" style="color:var(--gold2)"></p>
+      <div class="sheet-foot">${ex ? `<button class="btn" data-del>${ic('trash')}删除</button>` : ''}<button class="btn primary grow" data-save>保存</button></div>`);
+    let rating = v.rating;
+    const f = n => s.querySelector(`[name=${n}]`);
+    const ey = () => { const t = num(f('tds').value), w = num(f('water').value), d = num(f('dose').value); $('#lgEy', s).textContent = t && w && d ? `萃取率 EY ≈ ${fmt(t * w / d)}%（${f('method').value === 'espresso' || (d && w / d < 4) ? '这里的“水量”请填液重' : '手冲请填液重更准确'}）` : ''; };
+    ['tds', 'water', 'dose'].forEach(n => f(n).oninput = ey); ey();
+    s.addEventListener('click', e => {
+      const st = e.target.closest('[data-star]'); if (st) { rating = +st.dataset.star; $$('[data-star]', s).forEach(b => b.classList.toggle('on', +b.dataset.star <= rating)); }
+      if (e.target.closest('[data-del]')) { if (!confirm('删除这条记录？')) return; S.brews = S.brews.filter(x => x.id !== editId); save(); closeSheet(); render(); }
+      if (e.target.closest('[data-save]')) {
+        const o = { id: ex ? ex.id : uid(), rating };
+        ['method', 'date', 'beanId', 'grind', 'flavor', 'next'].forEach(n => o[n] = f(n).value.trim());
+        ['dose', 'water', 'temp', 'time', 'tds'].forEach(n => o[n] = num(f(n).value));
+        o.ratio = o.dose && o.water ? Math.round(o.water / o.dose * 10) / 10 : null;
+        const bean = S.beans.find(b => b.id === o.beanId); o.beanName = bean ? bean.name : '';
+        if (!ex && bean && o.dose && bean.left != null) bean.left = Math.max(0, Math.round((bean.left - o.dose) * 10) / 10);
+        if (ex) Object.assign(ex, o); else S.brews.unshift(o);
+        save(); closeSheet(); toast('已记录这一杯 · <u>记入咖啡因</u>', () => go('#/c/tool/caffeine')); render();
+      }
+    });
+  }
+  route(/^\/c\/logs$/, () => topbar('冲煮日志') + (S.brews.length ? `<p class="faint" style="margin-top:-6px">共 ${S.brews.length} 杯 · 平均 ${fmt(S.brews.filter(b => b.rating).reduce((a, b) => a + b.rating, 0) / Math.max(1, S.brews.filter(b => b.rating).length))} 星</p><div class="list">${S.brews.map(b => `<button class="rc" data-act="c-logedit" data-id="${b.id}" style="text-align:left;width:100%">
+      <div class="sw c-sw">${ic('drip')}</div><div class="grow"><div class="t"><b>${esc(methodName(b.method))}</b><i>${esc(b.date || '')}</i></div>
+      <div class="ings">${esc([b.beanName, b.dose && b.water && `${fmt(b.dose)}g:${fmt(b.water)}g`, b.grind && '研磨 ' + b.grind, b.temp && b.temp + '℃', b.time && fmtSec(b.time)].filter(Boolean).join(' · '))}</div>
+      ${b.flavor || b.next ? `<div class="ings">${esc([b.flavor, b.next && '下次：' + b.next].filter(Boolean).join(' · '))}</div>` : ''}</div>
+      <div class="abv"><b>${'★'.repeat(b.rating || 0) || '—'}</b><span>${b.tds && b.dose && b.water ? 'EY ' + fmt(b.tds * b.water / b.dose) + '%' : ''}</span></div></button>`).join('')}</div>`
+    : `<div class="empty">${ic('drip')}<p>还没有记录。冲完一杯点“记录”，或在计时器里点“完成”。</p><a class="btn primary" href="#/c/brew">去冲一杯</a></div>`), 'c-me');
+  act('c-logedit', el => logSheet(null, el.dataset.id));
+
+  // ---------------------------------------------------------------- 意式调试与器具
+  route(/^\/c\/espresso$/, () => {
+    const e = B.espresso || {};
+    const p = e.params || {};
+    const PL = { pressure: '压力', tempMin: '最低水温℃', tempMax: '最高水温℃', dose: '粉量 g', doseMax: '粉量上限 g', yield: '液重 g', yieldMax: '液重上限 g', ratio: '粉液比', timeSec: '萃取秒数', preinfusionSec: '预浸秒数', grind: '研磨', tds: 'TDS', tamp: '压粉' };
+    return topbar('意式浓缩调试') + `${e.definition ? `<div class="card"><p class="story" style="margin:0">${esc(e.definition)}</p></div>` : ''}<div class="card"><h3>基础参数</h3><dl class="kv">${Object.entries(p).map(([k, v]) => `<dt>${esc(PL[k] || k)}</dt><dd>${esc(Array.isArray(v) ? v.join('–') : txt(v))}</dd>`).join('')}</dl></div>
+      ${(e.profiles || []).length ? `<div class="card"><h3>不同流派的参数</h3>${list(e.profiles, x => `<div class="sp-item"><b>${esc(x.name)}</b><p>${esc(Object.entries(x).filter(([k]) => k !== 'name').map(([, v]) => txt(v)).join(' · '))}</p></div>`)}</div>` : ''}
+      ${(e.dialIn || []).length ? `<div class="card"><h3>出品问题 → 怎么调</h3>${list(e.dialIn, d => `<div class="sp-item"><b>${esc(d.symptom)}</b><p>${esc(d.cause || '')}</p><p style="color:var(--gold2)">→ ${esc(txt(d.fix))}</p></div>`)}</div>` : ''}
+      ${(e.milk || []).length ? `<div class="card"><h3>牛奶</h3>${list(e.milk, d => `<div class="sp-item"><b>${esc(d.name)}</b>${d.temp ? ` <span class="tag">${esc(d.temp)}</span>` : ''}<p>${esc(d.note || '')}</p></div>`)}</div>` : ''}
+      ${srcChips(e.src)}<a class="card" href="#/c/read/12" style="display:block;color:inherit"><b>阅读全文：意式浓缩与牛奶科学</b></a>`;
+  }, 'c-brew');
+  route(/^\/c\/gear$/, () => topbar('器具图谱') + list(B.gear, g => `<div class="card"><h3>${esc(g.cat)}</h3>${g.howToChoose ? `<p class="faint" style="margin:-4px 0 8px">${esc(txt(g.howToChoose))}</p>` : ''}${list(g.items, i => `<div class="ing-item" style="align-items:flex-start"><span><b>${esc(i.name)}</b>${i.note ? `<br><span class="faint">${esc(txt(i.note))}</span>` : ''}</span><span class="faint" style="flex:none;max-width:40%;text-align:right">${esc(txt(i.price || ''))}</span></div>`)}</div>`)
+    + (toArr(B.gearKits).length ? `<div class="card"><h3>入门套装建议</h3>${list(B.gearKits, k => `<p class="story small" style="margin:0 0 8px">· ${esc(txt(k))}</p>`)}</div>` : '')
+    + (toArr(B.cleaning).length ? `<div class="card"><h3>清洁与保养</h3>${list(B.cleaning, k => `<p class="story small" style="margin:0 0 6px">· ${esc(txt(k))}</p>`)}</div>` : '')
+    + (toArr(B.gearConflicts).length ? `<div class="card"><h3>资料中的不同说法</h3>${list(B.gearConflicts, k => `<p class="story small" style="margin:0 0 6px;color:var(--warn)">· ${esc(txt(k))}</p>`)}</div>` : '')
+    + `<a class="card" href="#/c/read/19" style="display:block;color:inherit"><b>阅读全文：设备与器具图谱</b></a>`, 'c-brew');
+
+  // ---------------------------------------------------------------- 饮品
+  let DF = { q: '', cat: '', temp: '' };
+  route(/^\/c\/drinks$/, () => {
+    const cats = uniq(DRINKS.map(d => d.cat).filter(Boolean));
+    after(() => { const q = $('#dq'); q.oninput = () => { DF.q = q.value; drawDrinks(); }; drawDrinks(); });
+    return topbar('饮品', false) + `<label class="search">${ic('find')}<input id="dq" placeholder="搜饮品、材料，如 汤力、燕麦奶" value="${esc(DF.q)}"></label>
+      <div class="chips scroll" style="margin-top:10px">${['', ...cats].map(c => `<button class="chip ${DF.cat === c ? 'on' : ''}" data-act="c-dcat" data-v="${esc(c)}">${esc(c || '全部')}</button>`).join('')}</div>
+      <div class="chips" style="margin-top:8px">${[['', '冷热都看'], ['hot', '热饮'], ['iced', '冰饮']].map(([k, l]) => `<button class="chip sm ${DF.temp === k ? 'on' : ''}" data-act="c-dtemp" data-v="${k}">${l}</button>`).join('')}</div>
+      <div class="result-head"><span id="dcount"></span></div><div class="list" id="dlist"></div>`;
+  }, 'c-drinks');
+  act('c-dcat', el => { DF.cat = el.dataset.v; render(); });
+  act('c-dtemp', el => { DF.temp = el.dataset.v; render(); });
+  function drawDrinks() {
+    const t = DF.q.trim().toLowerCase();
+    const res = DRINKS.filter(d => (!DF.cat || d.cat === DF.cat) && (!DF.temp || (DF.temp === 'hot' ? d.hot === true : d.hot === false)) &&
+      (!t || [d.zh, d.en, d.cat, d.base, ...(d.ingredients || []).map(i => i.name)].join(' ').toLowerCase().includes(t)));
+    $('#dcount').textContent = `共 ${res.length} 款`;
+    $('#dlist').innerHTML = res.map(d => `<a class="rc" href="#/c/d/${esc(d.id)}"><div class="sw" style="background:${grad(drinkColor(d))}"></div>
+      <div class="grow"><div class="t"><b>${esc(d.zh)}</b><i>${esc(d.en || '')}</i></div><div class="ings">${esc((d.ingredients || []).map(i => i.name).slice(0, 5).join(' · '))}</div>
+      <div class="tags">${d.cat ? `<span class="tag gold">${esc(d.cat)}</span>` : ''}${d.hot === true ? '<span class="tag">热</span>' : d.hot === false ? '<span class="tag pine">冰</span>' : ''}${S.favs.includes(d.id) ? '<span class="tag red">♥</span>' : ''}</div></div></a>`).join('') || '<div class="empty">没有找到</div>';
+  }
+  function drinkColor(d) {
+    const s = [d.zh, ...(d.ingredients || []).map(i => i.name)].join('');
+    if (/汤力|tonic/i.test(s)) return '#6b4a2e';
+    if (/奶|拿铁|latte|cream|白/i.test(s)) return '#c9a27a';
+    if (/摩卡|巧克力|可可/.test(s)) return '#5a3420';
+    if (/酒|金酒|伏特加|威士忌|朗姆|利口/.test(s)) return '#7a3b22';
+    return '#4a2c1a';
+  }
+  route(/^\/c\/d\/([\w-]+)$/, ([id]) => {
+    const d = DRINKS.find(x => x.id === id);
+    if (!d) return topbar('饮品') + '<div class="empty">没有这款饮品</div>';
+    const fav = S.favs.includes(id);
+    return `<div class="detail-hero" style="background:${grad(drinkColor(d))};min-height:200px"><div class="bar"><button data-act="back">${ic('back')}</button><button data-act="c-fav" data-id="${esc(id)}" style="color:${fav ? '#ff8b7a' : '#fff'}">${ic(fav ? 'heartf' : 'heart')}</button></div>
+      <div class="ttl"><span class="src">${esc(d.cat || '饮品')}${d.hot === true ? ' · 热' : d.hot === false ? ' · 冰' : ''}</span><h1 class="serif">${esc(d.zh)}</h1><div class="en">${esc(d.en || '')}</div></div></div><div class="gap"></div>
+      <div class="card"><h3>材料</h3><ul class="ing-list">${list(d.ingredients, i => `<li><span class="amt">${esc([i.amount, i.unit].filter(Boolean).join(' '))}</span><span class="nm"><b>${esc(i.name)}</b>${i.note ? `<span class="raw">${esc(i.note)}</span>` : ''}</span></li>`)}</ul></div>
+      ${(d.steps || []).length ? `<div class="card"><h3>做法</h3><ol class="steps">${list(d.steps, s => `<li>${esc(txt(s))}</li>`)}</ol>${d.glass || d.garnish ? `<dl class="kv" style="margin-top:10px">${d.glass ? `<dt>杯具</dt><dd>${esc(d.glass)}</dd>` : ''}${d.garnish ? `<dt>装饰</dt><dd>${esc(d.garnish)}</dd>` : ''}</dl>` : ''}</div>` : ''}
+      ${(d.tips || []).length ? `<div class="card"><h3>要点</h3>${list(d.tips, t => `<p class="story" style="margin:0 0 6px">· ${esc(txt(t))}</p>`)}</div>` : ''}
+      ${d.conflict ? `<div class="card"><h3>资料中的不同说法</h3>${toArr(d.conflict).map(c => `<p class="story small" style="margin:0 0 6px;color:var(--warn)">· ${esc(txt(c))}</p>`).join('')}</div>` : ''}
+      ${d.story ? `<div class="card"><h3>背景</h3><p class="story" style="margin:0">${esc(d.story)}</p></div>` : ''}
+      ${d.caffeineMg ? `<div class="card small">咖啡因约 <b>${esc(String(d.caffeineMg))}</b> mg <button class="btn sm" data-act="c-cafadd" data-name="${esc(d.zh)}" data-mg="${esc(String(d.caffeineMg))}">记到今天</button></div>` : ''}
+      ${srcChips(d.src)}<a class="card" href="#/c/read/21" style="display:block;color:inherit"><b>阅读全文：创意饮品与咖啡调酒</b><div class="faint">含饮品研发方法论</div></a>`;
+  }, 'c-drinks');
+  act('c-fav', el => { const id = el.dataset.id; S.favs = S.favs.includes(id) ? S.favs.filter(x => x !== id) : [id, ...S.favs]; save(); render(); });
+
+  // ---------------------------------------------------------------- 豆子
+  const BTABS = [['origins', '产区'], ['varieties', '品种'], ['processes', '处理法'], ['roast', '烘焙'], ['grades', '分级与瑕疵'], ['more', '脱因·农事']];
+  let btab = 'origins';
+  route(/^\/c\/beans$/, (_, q) => {
+    if (q.t) btab = q.t;
+    let body = '';
+    if (btab === 'origins') {
+      const conts = uniq((BE.origins || []).map(o => o.continent || '其他'));
+      after(() => { const s = $('#oq'); s && (s.oninput = () => { const t = s.value.trim().toLowerCase(); $$('[data-o]').forEach(e => e.classList.toggle('hide', t && !e.dataset.o.includes(t))); }); });
+      body = `<label class="search">${ic('find')}<input id="oq" placeholder="搜国家、产区、风味，如 耶加 / 柑橘 / 云南"></label>` + conts.map(c => `<div class="sec-title"><h2>${esc(c)}</h2></div><div class="list">${(BE.origins || []).filter(o => (o.continent || '其他') === c).map(o => `<a class="rc" href="#/c/origin/${esc(o.id)}" data-o="${esc([o.zh, o.en, ...(o.regions || []).map(r => r.zh + ' ' + (r.en || '')), ...toArr(o.flavor)].join(' ').toLowerCase())}">
+        <div class="sw c-sw">${esc((o.zh || '').slice(0, 1))}</div><div class="grow"><div class="t"><b>${esc(o.zh)}</b><i>${esc(o.en || '')}</i></div><div class="ings">${esc(toArr(o.flavor).slice(0, 5).join(' · '))}</div></div></a>`).join('')}</div>`).join('');
+    } else if (btab === 'varieties') {
+      body = (BE.species || []).length ? `<div class="card"><h3>三个商业物种</h3>${list(BE.species, s => `<div class="sp-item"><b>${esc(s.zh)}</b> <span class="faint">${esc(s.en || '')}</span><p>${esc(s.note || '')}${s.caffeine ? `（咖啡因 ${esc(s.caffeine)}）` : ''}</p></div>`)}</div>` : '';
+      body += `<div class="card"><h3>品种 <span class="faint">${(BE.varieties || []).length}</span></h3>${list(BE.varieties, v => `<div class="sp-item"><b>${esc(v.zh)}</b> <span class="faint">${esc(v.en || '')}</span>${v.lineage ? `<p>谱系：${esc(v.lineage)}</p>` : ''}${v.traits ? `<p>${esc(v.traits)}</p>` : ''}${v.flavor ? `<p style="color:var(--gold2)">风味：${esc(txt(v.flavor))}</p>` : ''}${v.where ? `<p class="faint">${esc(txt(v.where))}</p>` : ''}${v.note ? `<p class="faint">${esc(v.note)}</p>` : ''}</div>`)}</div>`;
+    } else if (btab === 'processes') {
+      body = list(BE.processes, p => `<div class="card"><h3>${esc(p.zh)} <span class="faint">${esc(p.en || '')}</span></h3>${(p.steps || []).length ? `<ol class="steps">${list(p.steps, s => `<li>${esc(txt(s))}</li>`)}</ol>` : ''}${p.flavor ? `<p class="small" style="color:var(--gold2)">风味：${esc(txt(p.flavor))}</p>` : ''}${p.risks ? `<p class="small" style="color:var(--warn)">风险：${esc(txt(p.risks))}</p>` : ''}${(p.variants || []).length ? `<div class="chips">${list(p.variants, v => `<span class="chip sm">${esc(txt(v.zh || v.name || v))}</span>`)}</div>` : ''}${srcChips(p.src)}</div>`) + `<a class="card" href="#/c/read/03" style="display:block;color:inherit"><b>阅读全文：处理法全谱系</b></a>`;
+    } else if (btab === 'roast') {
+      const r = BE.roast || {};
+      body = `${(r.levels || []).length ? `<div class="card"><h3>烘焙度</h3>${list(r.levels, l => `<div class="sp-item"><b>${esc(l.name)}</b>${l.agtron ? ` <span class="tag">Agtron ${esc(l.agtron)}</span>` : ''}<p>${esc(txt(l.flavor))}</p>${l.brew ? `<p class="faint">${esc(txt(l.brew))}</p>` : ''}</div>`)}</div>` : ''}
+        ${(r.stages || []).length ? `<div class="card"><h3>烘焙阶段</h3><div class="timeline">${list(r.stages, s => `<div class="tl"><b>${esc(s.name)}</b> <span class="faint">${esc([s.temp, s.time].filter(Boolean).join(' · '))}</span><p>${esc(txt(s.what))}</p></div>`)}</div></div>` : ''}
+        ${(r.metrics || []).length ? `<div class="card"><h3>关键指标</h3>${list(r.metrics, x => `<div class="ing-item" style="align-items:flex-start"><b style="flex:none">${esc(x.name)}</b><span class="muted small" style="text-align:right">${esc(x.meaning || '')}${x.range ? `<br>${esc(x.range)}` : ''}</span></div>`)}</div>` : ''}
+        ${list(r.notes, n => `<p class="story small">· ${esc(txt(n))}</p>`)}<a class="card" href="#/c/read/09" style="display:block;color:inherit"><b>阅读全文：烘焙科学</b></a>`;
+    } else if (btab === 'grades') {
+      body = list(BE.grades, g => `<div class="card"><h3>${esc(g.country)}</h3>${g.system ? `<p class="faint" style="margin:-4px 0 8px">${esc(g.system)}</p>` : ''}${list(g.levels, l => `<div class="ing-item" style="align-items:flex-start"><b style="flex:none">${esc(l.name)}</b><span class="muted small" style="text-align:right">${esc(l.meaning || '')}</span></div>`)}</div>`)
+        + ((BE.defects || []).length ? `<div class="card"><h3>瑕疵豆</h3>${list(BE.defects, d => `<div class="sp-item"><b>${esc(d.name)}</b>${d.type ? ` <span class="tag">${esc(d.type)}</span>` : ''}<p>${esc([d.cause && '成因：' + d.cause, d.taste && '风味影响：' + d.taste].filter(Boolean).join('；'))}</p></div>`)}</div>` : '');
+    } else {
+      const f = BE.farming || {};
+      body = ((BE.decaf || []).length ? `<div class="card"><h3>脱因工艺</h3>${list(BE.decaf, d => `<div class="sp-item"><b>${esc(d.name)}</b><p>${esc(d.how || '')}</p>${d.pros ? `<p style="color:var(--ok)">+ ${esc(d.pros)}</p>` : ''}${d.cons ? `<p style="color:var(--warn)">− ${esc(d.cons)}</p>` : ''}</div>`)}</div>` : '')
+        + ((f.calendarYunnan || []).length ? `<div class="card"><h3>云南农事历</h3><div class="timeline">${list(f.calendarYunnan, m => `<div class="tl"><b>${esc(String(m.month))} 月</b><p>${esc(txt(m.tasks))}</p></div>`)}</div></div>` : '')
+        + list(f.notes, n => `<p class="story small">· ${esc(txt(n))}</p>`)
+        + ((BE.fruit || {}).layers ? `<div class="card"><h3>咖啡果实结构</h3>${list(BE.fruit.layers, l => `<div class="sp-item"><b>${esc(l.name)}</b><p>${esc(l.note || '')}</p></div>`)}</div>` : '');
+    }
+    return topbar('豆子', false, `<a class="btn sm" href="#/c/mybeans">${ic('bean')}我的豆子</a>`) + `<div class="chips scroll" style="margin-bottom:12px">${BTABS.map(([k, l]) => `<a class="chip ${btab === k ? 'on' : ''}" href="#/c/beans?t=${k}">${l}</a>`).join('')}</div>` + (body || '<div class="empty">资料加载中</div>');
+  }, 'c-beans');
+  route(/^\/c\/origin\/([\w-]+)$/, ([id]) => {
+    const o = (BE.origins || []).find(x => x.id === id);
+    if (!o) return topbar('产区') + '<div class="empty">没有这个产区</div>';
+    const row = (l, v) => v && (!Array.isArray(v) || v.length) ? `<dt>${l}</dt><dd>${esc(txt(v))}</dd>` : '';
+    return `<div class="detail-hero" style="background:${grad('#6b4226')};min-height:190px"><div class="bar"><button data-act="back">${ic('back')}</button></div>
+      <div class="ttl"><span class="src">${esc(o.continent || '')}</span><h1 class="serif">${esc(o.zh)}</h1><div class="en">${esc(o.en || '')}</div></div></div><div class="gap"></div>
+      ${o.overview ? `<div class="card"><p class="story" style="margin:0">${esc(o.overview)}</p></div>` : ''}
+      ${toArr(o.flavor).length ? `<div class="chips" style="margin-bottom:12px">${toArr(o.flavor).map(f => `<span class="chip sm">${esc(txt(f))}</span>`).join('')}</div>` : ''}
+      <div class="card"><dl class="kv">${row('品种', o.varieties)}${row('处理法', o.process)}${row('分级', o.grades)}${row('采收季', o.harvest)}${row('市场', o.market)}${row('数据', o.stats)}</dl></div>
+      ${(o.regions || []).length ? `<div class="card"><h3>主要产区</h3>${list(o.regions, r => `<div class="sp-item"><b>${esc(r.zh)}</b> <span class="faint">${esc(r.en || '')}</span>${r.alt ? ` <span class="tag">${esc(r.alt)}</span>` : ''}${r.note ? `<p>${esc(r.note)}</p>` : ''}</div>`)}</div>` : ''}
+      ${toArr(o.estates).length ? `<div class="card"><h3>代表庄园/合作社</h3><div class="chips">${toArr(o.estates).map(e => `<span class="chip sm">${esc(txt(e))}</span>`).join('')}</div></div>` : ''}
+      ${srcChips(o.src)}`;
+  }, 'c-beans');
+
+  // ---------------------------------------------------------------- 我的豆子（养豆窗口来自第 09 章：手冲 3–7 天，意式 7–14 天，冷萃 1–3 天；开袋后好喝窗口约两三周，第 28 章）
+  const REST = { 手冲: [3, 7], 意式: [7, 14], 冷萃: [1, 3] };
+  function beanStatus(b) {
+    const d = days(b.roast); if (d == null) return { t: '未填烘焙日期', c: '' };
+    const use = b.use || '手冲', [lo, hi] = REST[use] || REST['手冲'];
+    if (b.frozen) return { t: `冷冻保存中（烘焙第 ${d} 天）`, c: 'pine' };
+    if (d < lo) return { t: `养豆中 · 第 ${d} 天（${use}建议 ${lo}–${hi} 天）`, c: 'gold' };
+    if (d <= hi) return { t: `进入${use}养豆窗口 · 第 ${d} 天`, c: 'pine' };
+    const od = days(b.opened);
+    if (od != null && od > 21) return { t: `开袋已 ${od} 天 · 风味窗口在收窄`, c: 'red' };
+    return { t: `烘焙第 ${d} 天${od != null ? ` · 开袋 ${od} 天` : ''}`, c: '' };
+  }
+  function beanCard(b) {
+    const st = beanStatus(b);
+    return `<button class="rc" data-act="c-beanedit" data-id="${b.id}" style="text-align:left;width:100%"><div class="sw c-sw">${ic('bean')}</div>
+      <div class="grow"><div class="t"><b>${esc(b.name)}</b><i>${esc(b.roaster || '')}</i></div><div class="ings">${esc([b.origin, b.process, b.variety, b.roastLevel].filter(Boolean).join(' · '))}</div>
+      <div class="tags"><span class="tag ${st.c}">${esc(st.t)}</span></div></div>
+      <div class="abv"><b>${b.left != null ? fmt(b.left) + 'g' : ''}</b><span>${b.left != null && b.weight ? '剩余' : ''}</span></div></button>`;
+  }
+  route(/^\/c\/mybeans$/, () => {
+    const on = S.beans.filter(b => !b.done), off = S.beans.filter(b => b.done);
+    return topbar('我的豆子', true, `<button class="btn sm" data-act="c-beanedit">${ic('plus')}添加</button>`) +
+      `<p class="faint" style="margin-top:-6px">养豆窗口参考：手冲 3–7 天、意式 7–14 天、冷萃 1–3 天；开袋后好喝窗口约两三周，冷冻可延长到 2–3 个月（知识库第 09、28 章）。</p>
+      ${on.length ? `<div class="list">${on.map(beanCard).join('')}</div>` : `<div class="empty">${ic('bean')}<p>还没有豆子。添加后，冲煮时可以直接选择，剩余量会自动扣减。</p></div>`}
+      ${off.length ? `<div class="sec-title"><h2>喝完的</h2></div><div class="list">${off.map(beanCard).join('')}</div>` : ''}`;
+  }, 'c-me');
+  act('c-beanedit', el => {
+    const ex = el.dataset.id ? S.beans.find(b => b.id === el.dataset.id) : null;
+    const v = ex || { roast: '', use: '手冲' };
+    const origins = (BE.origins || []).map(o => o.zh);
+    const procs = (BE.processes || []).map(p => p.zh);
+    const s = sheet(`<h3>${ex ? '编辑豆子' : '添加豆子'}</h3><div class="lgrid">
+      <label class="span2">名称<input class="txt" name="name" value="${esc(v.name || '')}" placeholder="如 耶加雪菲 G1 水洗"></label>
+      <label>烘焙商<input class="txt" name="roaster" value="${esc(v.roaster || '')}"></label>
+      <label>产区<input class="txt" name="origin" list="olist" value="${esc(v.origin || '')}"><datalist id="olist">${origins.map(o => `<option value="${esc(o)}">`).join('')}</datalist></label>
+      <label>处理法<input class="txt" name="process" list="plist" value="${esc(v.process || '')}"><datalist id="plist">${procs.map(o => `<option value="${esc(o)}">`).join('')}</datalist></label>
+      <label>品种<input class="txt" name="variety" value="${esc(v.variety || '')}"></label>
+      <label>烘焙度<input class="txt" name="roastLevel" value="${esc(v.roastLevel || '')}" placeholder="浅/中/深"></label>
+      <label>主要用途<select class="txt" name="use">${Object.keys(REST).map(k => `<option ${v.use === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+      <label>烘焙日期<input class="txt" type="date" name="roast" value="${esc(v.roast || '')}"></label>
+      <label>开袋日期<input class="txt" type="date" name="opened" value="${esc(v.opened || '')}"></label>
+      <label>净重 g<input class="txt" name="weight" inputmode="decimal" value="${v.weight ?? ''}"></label>
+      <label>剩余 g<input class="txt" name="left" inputmode="decimal" value="${v.left ?? ''}"></label>
+      <label>价格 元<input class="txt" name="price" inputmode="decimal" value="${v.price ?? ''}"></label>
+      <label class="span2">风味描述 / 笔记<input class="txt" name="notes" value="${esc(v.notes || '')}"></label>
+      <label class="row span2" style="gap:8px"><input type="checkbox" name="frozen" ${v.frozen ? 'checked' : ''}> 冷冻保存中</label>
+      <label class="row span2" style="gap:8px"><input type="checkbox" name="done" ${v.done ? 'checked' : ''}> 已喝完</label></div>
+      <div class="sheet-foot">${ex ? `<button class="btn" data-del>${ic('trash')}</button><a class="btn" href="#/c/brew?bean=${ex.id}" data-act="close">去冲</a>` : ''}<button class="btn primary grow" data-save>保存</button></div>`);
+    const f = n => s.querySelector(`[name=${n}]`);
+    s.addEventListener('click', e => {
+      if (e.target.closest('[data-del]')) { if (!confirm('删除这支豆子？')) return; S.beans = S.beans.filter(b => b !== ex); save(); closeSheet(); render(); }
+      if (e.target.closest('[data-save]')) {
+        if (!f('name').value.trim()) return toast('请填写名称');
+        const o = ex || { id: uid() };
+        ['name', 'roaster', 'origin', 'process', 'variety', 'roastLevel', 'use', 'roast', 'opened', 'notes'].forEach(n => o[n] = f(n).value.trim());
+        ['weight', 'left', 'price'].forEach(n => o[n] = num(f(n).value));
+        if (o.left == null && o.weight != null && !ex) o.left = o.weight;
+        o.frozen = f('frozen').checked; o.done = f('done').checked;
+        if (!ex) S.beans.unshift(o);
+        save(); closeSheet(); render();
+      }
+    });
+  });
+
+  // ---------------------------------------------------------------- 工具：粉水比
+  route(/^\/c\/tool\/ratio$/, () => {
+    after(() => {
+      const g = n => $('#r' + n);
+      const upd = src => {
+        let d = num(g('Dose').value), r = num(g('Ratio').value), w = num(g('Water').value);
+        if (src === 'water' && d && w) { r = Math.round(w / d * 10) / 10; g('Ratio').value = r; }
+        else if (src === 'ratioFromWater' && r && w) { d = Math.round(w / r * 10) / 10; g('Dose').value = d; }
+        else if (d && r) { w = Math.round(d * r); g('Water').value = w; }
+        const ice = num(g('Ice').value) || 0;
+        $('#rOut').innerHTML = d && r ? `热水 <b>${Math.round((w || d * r) * (1 - ice / 100))} g</b>${ice ? ` + 冰 <b>${Math.round((w || d * r) * ice / 100)} g</b>` : ''} · 预计成品约 ${Math.round((w || d * r) - d * 2)} g（粉吸水约 2 倍粉重，估算）` : '';
+      };
+      g('Dose').oninput = () => upd('dose'); g('Ratio').oninput = () => upd('ratio'); g('Water').oninput = () => upd('water'); g('Ice').oninput = () => upd('ratio');
+      $$('[data-preset]').forEach(b => b.onclick = () => { g('Ratio').value = b.dataset.preset; upd('ratio'); });
+      upd('ratio');
+    });
+    const presets = METHODS.map(m => [m.zh, baseOf(m).ratio]).filter(x => x[1]).slice(0, 12);
+    return topbar('粉水比计算器') + `<div class="card"><div class="lgrid">
+      <label>粉量 g<input class="txt" id="rDose" inputmode="decimal" value="15"></label>
+      <label>比例 1:<input class="txt" id="rRatio" inputmode="decimal" value="16"></label>
+      <label>总水量 g<input class="txt" id="rWater" inputmode="decimal"></label>
+      <label>冰占比 %<input class="txt" id="rIce" inputmode="decimal" value="0" placeholder="冰手冲常见 30–40"></label></div>
+      <p id="rOut" style="margin:12px 0 0;color:var(--gold2)"></p><p class="faint small">改粉量或比例会算水量；改水量会反算比例。</p></div>
+      <div class="card"><h3>各冲煮法常用比例</h3><div class="chips">${presets.map(([n, r]) => `<button class="chip sm" data-preset="${r}">${esc(n)} 1:${r}</button>`).join('')}</div></div>`;
+  }, 'c-brew');
+
+  // ---------------------------------------------------------------- 工具：萃取率（含冲煮控制图）
+  route(/^\/c\/tool\/ey$/, () => {
+    const ex = B.extraction || {};
+    const [eyLo, eyHi] = toArr(ex.eyRange).length === 2 ? ex.eyRange : [18, 22];
+    after(() => {
+      const upd = () => {
+        const t = num($('#eT').value), w = num($('#eW').value), d = num($('#eD').value);
+        const ey = t && w && d ? t * w / d : null;
+        $('#eOut').innerHTML = ey ? `萃取率 <b style="font-size:22px">${fmt(ey)}%</b>　${ey < eyLo ? '<span style="color:var(--warn)">偏低：萃取不足，可研磨调细或提高水温</span>' : ey > eyHi ? '<span style="color:var(--red)">偏高：过度萃取，可研磨调粗或降温</span>' : '<span style="color:var(--ok)">落在 ' + eyLo + '–' + eyHi + '% 理想区间</span>'}` : '';
+        $('#eChart').innerHTML = controlChart(t, ey, eyLo, eyHi);
+      };
+      ['eT', 'eW', 'eD'].forEach(i => $('#' + i).oninput = upd); upd();
+    });
+    return topbar('萃取率计算器') + `<div class="card"><p class="faint" style="margin:-2px 0 10px">${esc(ex.formula || 'EY% = TDS% × 咖啡液重量 ÷ 咖啡粉重量')}</p><div class="lgrid">
+      <label>TDS %<input class="txt" id="eT" inputmode="decimal" value="1.35"></label><label>咖啡液重 g<input class="txt" id="eW" inputmode="decimal" value="260"></label>
+      <label class="span2">咖啡粉 g<input class="txt" id="eD" inputmode="decimal" value="20"></label></div><p id="eOut" style="margin:12px 0 0"></p></div>
+      <div class="card"><h3>冲煮控制图</h3><div id="eChart"></div><p class="faint small" style="margin:6px 0 0">横轴为萃取率，纵轴为浓度（TDS）。方框为常见的理想区间（萃取 ${eyLo}–${eyHi}%，手冲浓度 1.15–1.45%，出自知识库一页速查）。</p></div>
+      ${(ex.variables || []).length ? `<div class="card"><h3>变量怎么影响萃取</h3>${list(ex.variables, v => `<div class="ing-item" style="align-items:flex-start"><b style="flex:none">${esc(v.name)}</b><span class="muted small" style="text-align:right">${esc(txt(v.effect))}</span></div>`)}</div>` : ''}
+      ${(ex.grindChart || []).length ? `<div class="card"><h3>研磨对照</h3>${list(ex.grindChart, g => `<div class="ing-item"><b>${esc(g.method)}</b><span class="muted small" style="text-align:right">${esc([g.grind, g.microns].filter(Boolean).join(' · '))}</span></div>`)}</div>` : ''}
+      <a class="card" href="#/c/read/10" style="display:block;color:inherit"><b>阅读全文：研磨与萃取原理</b></a>`;
+  }, 'c-brew');
+  function controlChart(tds, ey, lo, hi) {
+    const W = 320, H = 220, x0 = 14, x1 = 26, y0 = 0.9, y1 = 1.7;
+    const X = v => 36 + (v - x0) / (x1 - x0) * (W - 50), Y = v => H - 28 - (v - y0) / (y1 - y0) * (H - 44);
+    let g = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:420px"><rect x="${X(lo)}" y="${Y(1.45)}" width="${X(hi) - X(lo)}" height="${Y(1.15) - Y(1.45)}" fill="rgba(210,154,92,.18)" stroke="var(--gold)" stroke-dasharray="4 3"/>`;
+    for (let v = x0; v <= x1; v += 2) g += `<line x1="${X(v)}" x2="${X(v)}" y1="${Y(y0)}" y2="${Y(y1)}" stroke="var(--line)"/><text x="${X(v)}" y="${H - 10}" font-size="10" fill="var(--text3)" text-anchor="middle">${v}%</text>`;
+    for (let v = 1.0; v <= 1.7; v += 0.1) g += `<line x1="${X(x0)}" x2="${X(x1)}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="30" y="${Y(v) + 3}" font-size="10" fill="var(--text3)" text-anchor="end">${v.toFixed(1)}</text>`;
+    g += `<text x="${(X(lo) + X(hi)) / 2}" y="${Y(1.45) - 4}" font-size="10" fill="var(--gold2)" text-anchor="middle">理想区</text>`;
+    if (tds && ey) g += `<circle cx="${X(Math.max(x0, Math.min(x1, ey)))}" cy="${Y(Math.max(y0, Math.min(y1, tds)))}" r="6" fill="var(--red)" stroke="#fff" stroke-width="2"/>`;
+    return g + '</svg>';
+  }
+
+  // ---------------------------------------------------------------- 工具：口味诊断
+  route(/^\/c\/tool\/diag$/, () => {
+    const D = (B.diagnosis || []).length ? B.diagnosis : [];
+    return topbar('口味诊断') + `<p class="muted" style="margin-top:-6px">喝到了什么？点一下看最可能的原因和先动哪个变量。</p>
+      <div class="list">${D.map((d, k) => `<details class="card" style="margin:0"><summary style="font-weight:600;cursor:pointer">${esc(d.taste)}</summary>
+        <p class="small" style="margin:8px 0 4px">最可能：<b style="color:var(--gold2)">${esc(d.cause || '')}</b></p>
+        <ol class="steps">${toArr(d.fix).map(f => `<li>${esc(txt(f))}</li>`).join('')}</ol></details>`).join('') || '<div class="empty">诊断资料加载中</div>'}</div>
+      <p class="faint small" style="margin-top:12px">一次只动一个变量，记下结果再动下一个。</p>
+      <a class="card" href="#/c/espresso" style="display:block;color:inherit;margin-top:8px"><b>意式浓缩出品问题</b><div class="faint">流速、口感、油脂的调试表</div></a>`;
+  }, 'c-brew');
+
+  // ---------------------------------------------------------------- 工具：咖啡因
+  const CAF = K.caffeine || {};
+  function cafDrinks() { return toArr(CAF.drinks).map(d => ({ name: d.name, mg: Array.isArray(d.range) ? (d.range[0] + d.range[1]) / 2 : num(d.mg) })).filter(d => d.mg); }
+  function caffeineNow(at = Date.now()) {
+    const hl = S.set.halfLife || 5, start = new Date(); start.setHours(0, 0, 0, 0);
+    let today = 0, body = 0;
+    S.caff = S.caff.filter(c => at - c.t < 3 * 864e5);
+    for (const c of S.caff) { if (c.t >= start.getTime()) today += c.mg; if (c.t <= at) body += c.mg * Math.pow(0.5, (at - c.t) / 36e5 / hl); }
+    return { today, body };
+  }
+  act('c-cafadd', el => { S.caff.unshift({ t: Date.now(), name: el.dataset.name, mg: num(el.dataset.mg) || 0 }); save(); toast(`已记录 ${el.dataset.name}`); if (location.hash.includes('caffeine')) render(); });
+  act('c-cafdel', el => { S.caff.splice(+el.dataset.k, 1); save(); render(); });
+  route(/^\/c\/tool\/caffeine$/, () => {
+    const now = caffeineNow(), limits = toArr(CAF.limits);
+    const bed = S.set.bed || '23:00', [bh, bm] = bed.split(':').map(Number), bedT = new Date(); bedT.setHours(bh, bm, 0, 0); if (bedT < Date.now()) bedT.setDate(bedT.getDate() + 1);
+    const atBed = caffeineNow(bedT.getTime()).body;
+    after(() => {
+      $('#cBed').onchange = e => { S.set.bed = e.target.value; save(); render(); };
+      $('#cHl').onchange = e => { S.set.halfLife = num(e.target.value) || 5; save(); render(); };
+      $('#cLim').onchange = e => { S.set.limit = num(e.target.value) || 400; save(); render(); };
+      $('#cAdd').onclick = () => { const n = $('#cName').value.trim() || '自定义', mg = num($('#cMg').value); if (!mg) return toast('请填写毫克数'); S.caff.unshift({ t: Date.now(), name: n, mg }); save(); render(); };
+    });
+    const pct = Math.min(100, now.today / S.set.limit * 100);
+    return topbar('咖啡因') + `<div class="card"><div class="row" style="justify-content:space-between;align-items:flex-end"><div><div class="big-num">${Math.round(now.today)}<small> mg</small></div><div class="faint">今天累计 · 上限 ${S.set.limit} mg</div></div>
+      <div style="text-align:right"><div class="big-num" style="font-size:22px">${Math.round(now.body)}<small> mg</small></div><div class="faint">此刻体内约</div></div></div>
+      <div class="meter" style="margin-top:10px;height:10px"><i style="width:${pct}%;background:${pct > 90 ? 'var(--red)' : 'var(--gold)'}"></i></div>
+      <p class="small" style="margin:10px 0 0">到 <input type="time" id="cBed" value="${bed}" style="background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:2px 6px"> 睡觉时，体内约剩 <b style="color:var(--gold2)">${Math.round(atBed)} mg</b></p>
+      ${cafChart(bedT.getTime())}</div>
+      <div class="card"><h3>记一杯</h3><div class="chips" style="margin-bottom:10px">${cafDrinks().map(d => `<button class="chip sm" data-act="c-cafadd" data-name="${esc(d.name)}" data-mg="${d.mg}">${esc(d.name)} · ${Math.round(d.mg)}mg</button>`).join('') || '<span class="faint">资料加载中</span>'}</div>
+        <div class="row"><input class="txt grow" id="cName" placeholder="名称"><input class="txt" id="cMg" inputmode="decimal" placeholder="mg" style="width:80px"><button class="btn" id="cAdd">添加</button></div></div>
+      ${S.caff.length ? `<div class="card"><h3>最近记录</h3>${S.caff.slice(0, 20).map((c, k) => `<div class="ing-item"><span>${esc(c.name)} <span class="faint">${new Date(c.t).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span></span><span class="row">${Math.round(c.mg)} mg<button class="del" data-act="c-cafdel" data-k="${k}">${ic('close')}</button></span></div>`).join('')}</div>` : ''}
+      <div class="card"><h3>设置</h3><div class="lgrid"><label>每日上限<select class="txt" id="cLim">${(limits.filter(l => num(l.mg)).length ? limits.filter(l => num(l.mg)) : [{ who: '健康成人', mg: 400 }]).map(l => `<option value="${l.mg}" ${S.set.limit == l.mg ? 'selected' : ''}>${esc(l.who)} ${l.mg}mg</option>`).join('')}</select></label>
+        <label>半衰期（小时）<select class="txt" id="cHl">${[3, 4, 5, 6, 7].map(h => `<option ${S.set.halfLife == h ? 'selected' : ''}>${h}</option>`).join('')}</select></label></div>
+        <p class="faint small" style="margin:8px 0 0">半衰期${esc(CAF.halfLife ? '约 ' + CAF.halfLife : '因人而异')}。估算仅供参考，不构成医疗建议。</p></div>
+      ${limits.length ? `<div class="card"><h3>建议摄入量</h3>${limits.map(l => `<div class="ing-item" style="align-items:flex-start"><b style="flex:none;max-width:45%">${esc(l.who)}</b><span class="muted small" style="text-align:right">${esc(num(l.mg) ? l.mg + ' mg' : '')}${l.note ? ` ${esc(txt(l.note))}` : ''}${l.src ? `<br><span class="faint">${esc(txt(l.src))}</span>` : ''}</span></div>`).join('')}</div>` : ''}
+      ${toArr(CAF.myths).length ? `<div class="card"><h3>常见误区</h3>${list(CAF.myths, t => `<p class="story small" style="margin:0 0 6px">· ${esc(txt(t))}</p>`)}</div>` : ''}
+      <a class="card" href="#/c/read/20" style="display:block;color:inherit"><b>阅读全文：咖啡与健康</b><div class="faint">含证据等级</div></a>`;
+  }, 'c-home');
+  function cafChart(bedT) {
+    const W = 320, H = 110, t0 = Date.now() - 6 * 36e5, t1 = Math.max(bedT, Date.now()) + 2 * 36e5;
+    const pts = []; let mx = 50;
+    for (let t = t0; t <= t1; t += 15 * 6e4) { const v = caffeineNow(t).body; mx = Math.max(mx, v); pts.push([t, v]); }
+    const X = t => 8 + (t - t0) / (t1 - t0) * (W - 16), Y = v => H - 18 - v / mx * (H - 30);
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;margin-top:10px"><path d="M${pts.map(p => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('L')}" fill="none" stroke="var(--gold)" stroke-width="2"/>
+      <line x1="${X(Date.now())}" x2="${X(Date.now())}" y1="6" y2="${H - 18}" stroke="var(--text3)" stroke-dasharray="3 3"/><text x="${X(Date.now())}" y="${H - 5}" font-size="10" fill="var(--text3)" text-anchor="middle">现在</text>
+      <line x1="${X(bedT)}" x2="${X(bedT)}" y1="6" y2="${H - 18}" stroke="var(--blue)" stroke-dasharray="3 3"/><text x="${X(bedT)}" y="${H - 5}" font-size="10" fill="var(--blue)" text-anchor="middle">睡觉</text></svg>`;
+  }
+
+  // ---------------------------------------------------------------- 工具：风味轮
+  const WHEEL = toArr(K.flavorWheel);
+  const WCOL = ['#d24b5a', '#e07a3c', '#d9a23a', '#9cb43c', '#4aa37a', '#3b8fb0', '#7a5fb0', '#b0527a', '#8a6a4a', '#5a7a8a'];
+  let wheelSel = [];
+  route(/^\/c\/tool\/wheel$/, () => {
+    after(() => $$('#wheel [data-w], [data-wx]').forEach(p => p.addEventListener('click', () => { const w = p.dataset.w || p.dataset.wx; wheelSel = wheelSel.includes(w) ? wheelSel.filter(x => x !== w) : [...wheelSel, w]; drawSel(); p.classList.toggle('sel'); })));
+    const drawSel = () => { $('#wSel').innerHTML = wheelSel.length ? wheelSel.map(w => `<span class="chip sm on">${esc(w)}</span>`).join('') + `<button class="chip sm" id="wCopy">复制</button><button class="chip sm" id="wClr">清空</button>` : '<span class="faint">点风味轮上的词，组成你的描述</span>'; const c = $('#wCopy'); c && (c.onclick = () => { try { navigator.clipboard.writeText(wheelSel.join('、')); toast('已复制'); } catch (e) { } }); const x = $('#wClr'); x && (x.onclick = () => { wheelSel = []; render(); }); };
+    after(drawSel);
+    return topbar('风味轮') + (WHEEL.length ? `<div class="card" style="padding:8px">${wheelSvg()}</div><div class="chips" id="wSel" style="margin:10px 0"></div>
+      <div class="card"><h3>分类与词汇</h3>${WHEEL.map((c, i) => `<details class="cat-block"><summary><span><i class="wdot" style="background:${c.color || WCOL[i % WCOL.length]}"></i>${esc(c.zh)} <span class="faint">${esc(c.en || '')}</span></span><span>›</span></summary>
+        ${toArr(c.children).map(s => `<div class="small" style="margin:4px 0 8px"><b>${esc(s.zh)}</b> <span class="faint">${esc(s.en || '')}</span>${toArr(s.children).length ? '：' + toArr(s.children).map(x => esc(x.zh + (x.en ? ` ${x.en}` : ''))).join('、') : ''}</div>`).join('')}
+        ${toArr(c.examples).length ? `<div class="chips" style="margin:4px 0 10px">${toArr(c.examples).map(x => `<button class="chip sm" data-wx="${esc(x.zh)}">${esc(x.zh)} <span class="faint">${esc(x.en || '')}</span></button>`).join('')}</div>` : ''}</details>`).join('')}</div>
+      <p class="faint small">词汇整理自知识库第 13 章对 SCA 风味轮（2016）的介绍；轮盘图形为 Pine 自行绘制，并非 SCA 官方图。部分外圈词只有英文原文，中文为直译。</p>
+      <a class="card" href="#/c/read/13" style="display:block;color:inherit"><b>阅读全文：风味轮与感官品鉴</b><div class="faint">使用风味轮的三条纪律</div></a>` : '<div class="empty">风味轮资料加载中</div>');
+  }, 'c-home');
+  function wheelSvg() {
+    const R = [40, 92, 140, 160], cx = 165, cy = 165;
+    const arc = (r0, r1, a0, a1) => { const p = (r, a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)]; const L = a1 - a0 > Math.PI ? 1 : 0; const [x0, y0] = p(r1, a0), [x1, y1] = p(r1, a1), [x2, y2] = p(r0, a1), [x3, y3] = p(r0, a0); return `M${x0},${y0}A${r1},${r1} 0 ${L} 1 ${x1},${y1}L${x2},${y2}A${r0},${r0} 0 ${L} 0 ${x3},${y3}Z`; };
+    const leaves = c => Math.max(1, toArr(c.children).reduce((s, x) => s + Math.max(1, toArr(x.children).length), 0));
+    const total = WHEEL.reduce((s, c) => s + leaves(c), 0);
+    let a = -Math.PI / 2, out = '';
+    const label = (r, a0, a1, t, size) => { const am = (a0 + a1) / 2, x = cx + r * Math.cos(am), y = cy + r * Math.sin(am); let deg = am * 180 / Math.PI; if (deg > 90 && deg < 270) deg -= 180; return (a1 - a0) * r > size * 1.2 ? `<text x="${x}" y="${y}" font-size="${size}" fill="#fff" text-anchor="middle" dominant-baseline="middle" transform="rotate(${deg} ${x} ${y})" pointer-events="none">${esc(t)}</text>` : ''; };
+    WHEEL.forEach((c, i) => {
+      const col = c.color || WCOL[i % WCOL.length], span = leaves(c) / total * Math.PI * 2, a0 = a;
+      out += `<path d="${arc(R[0], R[1], a0, a0 + span)}" fill="${col}" stroke="var(--card)" stroke-width="1" data-w="${esc(c.zh)}" class="wseg"/>` + label((R[0] + R[1]) / 2, a0, a0 + span, c.zh, 11);
+      let b = a0;
+      toArr(c.children).forEach(s => {
+        const sp = Math.max(1, toArr(s.children).length) / leaves(c) * span;
+        out += `<path d="${arc(R[1], R[2], b, b + sp)}" fill="${col}" opacity=".82" stroke="var(--card)" stroke-width="1" data-w="${esc(s.zh)}" class="wseg"/>` + label((R[1] + R[2]) / 2, b, b + sp, s.zh, 9);
+        let cc = b;
+        toArr(s.children).forEach(x => { const xs = sp / toArr(s.children).length; out += `<path d="${arc(R[2], R[3], cc, cc + xs)}" fill="${col}" opacity=".6" stroke="var(--card)" stroke-width=".6" data-w="${esc(x.zh)}" class="wseg"><title>${esc(x.zh)}</title></path>`; cc += xs; });
+        b += sp;
+      });
+      a += span;
+    });
+    return `<svg id="wheel" viewBox="0 0 330 330" style="width:100%;max-width:420px;display:block;margin:0 auto">${out}<circle cx="${cx}" cy="${cy}" r="${R[0] - 2}" fill="var(--card)"/><text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="middle" font-size="12" fill="var(--text2)">风味轮</text></svg>`;
+  }
+
+  // ---------------------------------------------------------------- 工具：杯测表
+  const CUP = K.cupping || {};
+  route(/^\/c\/tool\/cupping$/, () => {
+    const form = toArr(CUP.form);
+    after(() => {
+      const upd = () => { let t = 0; $$('[data-cs]').forEach(i => { t += num(i.value) || 0; i.nextElementSibling.textContent = i.value; }); $('#cupTot').textContent = fmt(t); };
+      $$('[data-cs]').forEach(i => i.oninput = upd); upd();
+      $('#cupSave').onclick = () => { const o = { id: uid(), date: today(), name: $('#cupName').value.trim() || '未命名样品', scores: {}, notes: $('#cupNotes').value.trim(), total: 0 }; $$('[data-cs]').forEach(i => { o.scores[i.dataset.cs] = num(i.value); o.total += num(i.value) || 0; }); S.cups.unshift(o); save(); toast('已保存杯测记录'); render(); };
+    });
+    const rng = r => { const m = String(r || '').match(/([\d.]+)\D+([\d.]+)/); return m ? [+m[1], +m[2]] : [6, 10]; };
+    return topbar('杯测表') + (form.length ? `<div class="card"><input class="txt" id="cupName" placeholder="样品名称，如 埃塞 古吉 水洗"><div style="margin-top:10px">${form.map(f => { const [lo, hi] = rng(f.range); return `<div class="cup-row"><div><b>${esc(f.zh || f.item)}</b> <span class="faint small">${esc(f.item || '')}</span>${f.how ? `<div class="faint small">${esc(f.how)}</div>` : ''}</div>
+        <div class="row"><input type="range" data-cs="${esc(f.item || f.zh)}" min="${lo}" max="${hi}" step="${hi - lo > 5 ? 0.25 : 1}" value="${hi - lo > 5 ? (lo + hi) / 2 + 0.5 : hi}" style="flex:1;accent-color:var(--gold)"><output class="small" style="width:40px;text-align:right"></output></div></div>`; }).join('')}</div>
+        <div class="row" style="justify-content:space-between;margin-top:10px"><b>总分</b><span class="big-num" id="cupTot" style="font-size:26px"></span></div>
+        <textarea class="note" id="cupNotes" placeholder="风味描述（可先在风味轮挑词）" style="margin-top:8px"></textarea>
+        <button class="btn primary block" id="cupSave" style="margin-top:10px">保存</button></div>
+      ${toArr(CUP.steps).length ? `<details class="card"><summary><b>杯测流程（${toArr(CUP.steps).length} 步）</b></summary><ol class="steps" style="margin-top:8px">${list(CUP.steps, s => `<li>${esc(txt(s))}</li>`)}</ol></details>` : ''}
+      ${toArr(CUP.mistakes).length ? `<div class="card"><h3>常见执行错误</h3>${list(CUP.mistakes, t => `<p class="story small" style="margin:0 0 6px">· ${esc(txt(t))}</p>`)}</div>` : ''}
+      ${S.cups.length ? `<div class="card"><h3>我的杯测记录</h3>${S.cups.map((c, k) => `<div class="ing-item"><span><b>${esc(c.name)}</b> <span class="faint">${esc(c.date)}</span>${c.notes ? `<br><span class="faint">${esc(c.notes)}</span>` : ''}</span><span class="row"><b style="color:var(--gold2)">${fmt(c.total)}</b><button class="del" data-act="c-cupdel" data-k="${k}">${ic('close')}</button></span></div>`).join('')}</div>` : ''}`
+      : '<div class="empty">杯测资料加载中</div>') + `<a class="card" href="#/c/read/13" style="display:block;color:inherit"><b>阅读全文：SCA 评分表与 CVA</b></a>`;
+  }, 'c-home');
+  act('c-cupdel', el => { if (!confirm('删除这条杯测记录？')) return; S.cups.splice(+el.dataset.k, 1); save(); render(); });
+
+  // ---------------------------------------------------------------- 工具：单杯成本
+  route(/^\/c\/tool\/cost$/, () => {
+    after(() => {
+      const ids = ['Dose', 'BeanPrice', 'Milk', 'MilkPrice', 'Cup', 'Syrup', 'Sell'];
+      const upd = () => {
+        const v = Object.fromEntries(ids.map(i => [i, num($('#k' + i).value) || 0]));
+        const cost = v.Dose * v.BeanPrice / 1000 + v.Milk * v.MilkPrice / 1000 + v.Cup + v.Syrup;
+        $('#kOut').innerHTML = `单杯原料成本 <b style="font-size:22px;color:var(--gold2)">¥${cost.toFixed(2)}</b>${v.Sell ? `<br>售价 ¥${v.Sell} · 毛利 ¥${(v.Sell - cost).toFixed(2)} · 原料成本率 ${(cost / v.Sell * 100).toFixed(1)}%` : ''}`;
+      };
+      ids.forEach(i => $('#k' + i).oninput = upd); upd();
+    });
+    const shop = K.shop || {};
+    return topbar('单杯成本') + `<div class="card"><p class="faint" style="margin:-2px 0 10px">${esc(shop.costFormula || '单杯原料成本 = 粉重 × 豆价 + 奶量 × 奶价 + 杯材 + 糖浆')}</p><div class="lgrid">
+      <label>粉量 g<input class="txt" id="kDose" inputmode="decimal" value="18"></label><label>豆价 元/kg<input class="txt" id="kBeanPrice" inputmode="decimal" value="120"></label>
+      <label>奶量 ml<input class="txt" id="kMilk" inputmode="decimal" value="200"></label><label>奶价 元/L<input class="txt" id="kMilkPrice" inputmode="decimal" value="12"></label>
+      <label>杯材 元<input class="txt" id="kCup" inputmode="decimal" value="1.2"></label><label>糖浆等 元<input class="txt" id="kSyrup" inputmode="decimal" value="0"></label>
+      <label class="span2">售价 元（可选）<input class="txt" id="kSell" inputmode="decimal"></label></div><p id="kOut" style="margin:12px 0 0"></p></div>
+      ${shop.breakEven ? `<div class="card"><h3>盈亏平衡</h3><p class="story small" style="margin:0">${esc(txt(shop.breakEven))}</p></div>` : ''}
+      ${toArr(shop.menuTips).length ? `<div class="card"><h3>菜单建议</h3>${list(shop.menuTips, t => `<p class="story small" style="margin:0 0 6px">· ${esc(txt(t))}</p>`)}</div>` : ''}
+      <a class="card" href="#/c/read/22" style="display:block;color:inherit"><b>阅读全文：开店与实操</b><div class="faint">成本、盈亏、SOP 与 30 天培训</div></a>`;
+  }, 'c-home');
+
+  // ---------------------------------------------------------------- 百科
+  route(/^\/c\/wiki$/, (_, q) => {
+    after(() => {
+      const s = $('#wq'), box = $('#wHits');
+      if (q.focus) s.focus();
+      s.oninput = () => {
+        const t = s.value.trim().toLowerCase(); if (!t) { box.innerHTML = ''; return; }
+        const hits = [];
+        METHODS.forEach(m => { if ([m.zh, m.en, m.summary].join(' ').toLowerCase().includes(t)) hits.push(['冲煮', m.zh, '#/c/brew/' + m.id]); });
+        DRINKS.forEach(d => { if ([d.zh, d.en].join(' ').toLowerCase().includes(t)) hits.push(['饮品', d.zh, '#/c/d/' + d.id]); });
+        (BE.origins || []).forEach(o => { if ([o.zh, o.en, ...(o.regions || []).map(r => r.zh)].join(' ').toLowerCase().includes(t)) hits.push(['产区', o.zh, '#/c/origin/' + o.id]); });
+        (C.glossary || []).forEach(g => { if ([g.zh, g.en].join(' ').toLowerCase().includes(t)) hits.push(['术语', `${g.zh} ${g.en}：${g.def}`, '#/c/glossary?q=' + encodeURIComponent(g.zh)]); });
+        (C.articles || []).forEach(a => { const plain = textOf(a); const i = plain.toLowerCase().indexOf(t); if (i >= 0) hits.push(['专题', `${a.no} ${a.short}：…${plain.slice(Math.max(0, i - 18), i + 30)}…`, '#/c/read/' + a.no + '?hl=' + encodeURIComponent(t)]); });
+        box.innerHTML = hits.length ? `<div class="card" style="padding:4px 14px">${hits.slice(0, 60).map(([k, l, h]) => `<a class="ing-item" href="${h}"><span><span class="tag gold">${k}</span> ${esc(l)}</span></a>`).join('')}</div>` : '<p class="faint">没有找到</p>';
+      };
+      const h = decodeURIComponent(location.hash.split('#')[2] || ''); if (h) { const el = document.getElementById('L-' + h); el && el.scrollIntoView(); }
+    });
+    return topbar('咖啡百科', false) + `<label class="search">${ic('find')}<input id="wq" placeholder="全文搜索：冲煮法、饮品、产区、术语、专题正文"></label><div id="wHits" style="margin-top:10px"></div>
+      <div class="row wrap" style="margin:12px 0"><a class="btn sm" href="#/c/glossary">${ic('book')}术语表 ${(C.glossary || []).length}</a><a class="btn sm" href="#/c/sources">参考来源 ${Object.keys(C.sources || {}).length}</a><a class="btn sm" href="#/c/stories">故事与历史</a><a class="btn sm" href="#/c/learn">学习路径</a></div>
+      ${(C.layers || []).map(l => `<div class="sec-title" id="L-${esc(l.name)}"><h2>${esc(l.name)}</h2><span class="faint">${esc(l.desc)}</span></div><div class="list">${l.nos.map(n => ART[n]).filter(Boolean).map(a => `<a class="rc" href="#/c/read/${a.no}"><div class="sw c-sw c-no">${a.no}</div><div class="grow"><div class="t"><b>${esc(a.short)}</b></div><div class="ings" style="white-space:normal">${esc(a.one || a.sub)}</div></div></a>`).join('')}</div>`).join('')}`;
+  }, 'c-wiki');
+  const TXT = {};
+  function textOf(a) { if (!TXT[a.no]) { const d = document.createElement('div'); d.innerHTML = a.html; TXT[a.no] = d.textContent.replace(/\s+/g, ' '); } return TXT[a.no]; }
+  route(/^\/c\/read\/(\d{2})$/, ([no], q) => {
+    const a = ART[no]; if (!a) return topbar('专题') + '<div class="empty">没有这篇</div>';
+    const nos = (C.articles || []).map(x => x.no), i = nos.indexOf(no);
+    const prev = ART[nos[i - 1]], next = ART[nos[i + 1]];
+    after(() => {
+      $$('.article a[href^="#h-"]').forEach(x => x.onclick = e => { e.preventDefault(); const el = document.getElementById(x.getAttribute('href').slice(1)); el && el.scrollIntoView({ behavior: 'smooth' }); });
+      $$('.toc a').forEach(x => x.onclick = e => { e.preventDefault(); const el = document.getElementById(x.dataset.id); el && el.scrollIntoView({ behavior: 'smooth' }); $('.toc').open = false; });
+      if (q.hl) { const t = q.hl.toLowerCase(); const w = document.createTreeWalker($('.article'), NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const k = n.nodeValue.toLowerCase().indexOf(t); if (k >= 0) { const r = document.createRange(); r.setStart(n, k); r.setEnd(n, k + t.length); const mk = document.createElement('mark'); r.surroundContents(mk); mk.scrollIntoView({ block: 'center' }); break; } } }
+    });
+    return topbar(`<span class="faint" style="font-size:14px">${a.no}</span> ${esc(a.short)}`) + `<h2 class="serif" style="font-size:22px;margin:-4px 0 10px">${esc(a.title)}</h2>
+      ${a.toc.length ? `<details class="card toc"><summary><b>目录</b> <span class="faint">${a.toc.filter(t => t.lv === 2).length} 节</span></summary><div style="margin-top:8px">${a.toc.map(t => `<a href="#" data-id="${t.id}" class="toc-${t.lv}">${esc(t.t)}</a>`).join('')}</div></details>` : ''}
+      <div class="article">${a.html}</div>
+      <div class="row" style="margin-top:16px">${prev ? `<a class="btn grow" href="#/c/read/${prev.no}">‹ ${esc(prev.short)}</a>` : ''}${next ? `<a class="btn grow" href="#/c/read/${next.no}">${esc(next.short)} ›</a>` : ''}</div>`;
+  }, 'c-wiki');
+  route(/^\/c\/glossary$/, (_, q) => {
+    const G = C.glossary || [];
+    after(() => { const s = $('#gq'); const f = () => { const t = s.value.trim().toLowerCase(); let n = 0; $$('[data-g]').forEach(e => { const on = !t || e.dataset.g.includes(t); e.classList.toggle('hide', !on); if (on) n++; }); $('#gn').textContent = n + ' 条'; }; s.oninput = f; if (q.q) s.value = q.q; f(); });
+    const cats = uniq(G.map(g => g.cat));
+    return topbar('术语表', true, '<span class="faint" id="gn"></span>') + `<label class="search">${ic('find')}<input id="gq" placeholder="中文或英文，如 闷蒸 / bloom / TDS"></label>
+      ${cats.map(c => `<div class="sec-title"><h2>${esc(c)}</h2></div><div class="card" style="padding:4px 14px">${G.filter(g => g.cat === c).map(g => `<div class="ing-item" data-g="${esc((g.zh + ' ' + g.en + ' ' + g.def).toLowerCase())}" style="align-items:flex-start"><span style="flex:none;max-width:42%"><b>${esc(g.zh)}</b><br><span class="faint small">${esc(g.en)}</span></span><span class="muted small" style="text-align:right">${esc(g.def)}</span></div>`).join('')}</div>`).join('')}`;
+  }, 'c-wiki');
+  route(/^\/c\/sources$/, () => topbar('参考来源') + `<p class="muted" style="margin-top:-6px">知识库每一个数字都指向这里的一个编号。</p><div class="card" style="padding:4px 14px">${Object.entries(C.sources || {}).map(([k, s]) => `<div class="ing-item" style="align-items:flex-start"><b style="flex:none;width:36px">${esc(k)}</b><span class="small grow">${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.name)}</a>` : esc(s.name)}<br><span class="faint">${esc(s.note)}</span></span></div>`).join('')}</div>
+    <a class="card" href="#/c/read/95" style="display:block;color:inherit"><b>完整来源与数据口径说明</b></a>`, 'c-wiki');
+  route(/^\/c\/stories$/, () => topbar('故事与历史') + `${toArr(K.history).length ? `<div class="card"><h3>历史时间线</h3><div class="timeline">${list(K.history, h => `<div class="tl"><b>${esc(String(h.year))}</b>${h.legend ? ' <span class="tag">传说</span>' : ''}<p>${esc(h.text)}</p></div>`)}</div></div>` : ''}
+    ${list(K.stories, s => `<div class="card"><h3>${esc(s.title)}${s.legend ? ' <span class="tag">传说</span>' : ''}</h3><p class="story" style="margin:0">${esc(s.text)}</p>${srcChips(s.src)}</div>`)}
+    ${toArr(K.culture).length ? `<div class="card"><h3>世界各地的喝法</h3>${list(K.culture, c => `<div class="sp-item"><b>${esc(c.place)}</b>${c.drink ? ` · ${esc(c.drink)}` : ''}<p>${esc(c.custom || '')}</p></div>`)}</div>` : ''}`, 'c-wiki');
+  route(/^\/c\/learn$/, () => { const L = K.learning || {}; const sec = (t, arr, f) => toArr(arr).length ? `<div class="card"><h3>${t}</h3>${list(arr, f)}</div>` : ''; return topbar('学习路径') + sec('90 天入门计划', L.plan90, p => `<div class="sp-item"><b>第 ${esc(String(p.week))} 周</b> · ${esc(p.goal || '')}${toArr(p.tasks).length ? `<p>${esc(toArr(p.tasks).join('；'))}</p>` : ''}</div>`) + sec('书', L.books, b => `<div class="sp-item"><b>${esc(b.title)}</b> <span class="faint">${esc(b.author || '')}</span><p>${esc(b.note || '')}</p></div>`) + sec('影视', L.films, b => `<div class="sp-item"><b>${esc(b.title || b.name || txt(b))}</b><p>${esc(b.note || '')}</p></div>`) + sec('课程与认证', L.courses, b => `<div class="sp-item"><b>${esc(b.name || b.title || txt(b))}</b><p>${esc(b.note || b.what || '')}</p></div>`) + sec('赛事', L.competitions, b => `<div class="sp-item"><b>${esc(b.name)}</b><p>${esc(b.what || '')}</p></div>`) + `<a class="card" href="#/c/read/24" style="display:block;color:inherit"><b>阅读全文：学习路径</b></a>`; }, 'c-wiki');
+
+  // ---------------------------------------------------------------- 我的
+  route(/^\/c\/me$/, () => topbar('我的', false) + `<div class="card menu">
+      <a href="#/c/logs">${ic('drip')}<span class="grow">冲煮日志</span><span>${S.brews.length}</span></a>
+      <a href="#/c/mybeans">${ic('bean')}<span class="grow">我的豆子</span><span>${S.beans.filter(b => !b.done).length}</span></a>
+      <a href="#/c/tool/cupping">${ic('star')}<span class="grow">杯测记录</span><span>${S.cups.length}</span></a>
+      <a href="#/c/favs">${ic('heart')}<span class="grow">收藏的饮品</span><span>${S.favs.length}</span></a>
+      <a href="#/c/profile">${ic('user')}<span class="grow">我的口味画像</span></a>
+      <a href="#/c/suppliers">${ic('cart')}<span class="grow">供应商通讯录</span><span>${S.suppliers.length}</span></a></div>
+    <div class="card menu"><a href="#/c/tool/caffeine">${ic('heart')}<span class="grow">咖啡因记录</span></a><a href="#/c/tool/cost">${ic('calc')}<span class="grow">单杯成本</span></a></div>
+    <div class="card menu"><a href="#/home">${ic('swapmode')}<span class="grow">切换到 Cocktail 调酒</span></a><a href="#/">${ic('home')}<span class="grow">回到启动选择页</span></a>
+      <a href="#/me">${ic('gear')}<span class="grow">外观、备份与安装</span><span>与调酒板块共用</span></a></div>
+    <p class="faint" style="text-align:center">咖啡资料来自你的知识库（${(C.articles || []).length} 篇专题），每个数字可在“参考来源”中查到出处。<br>记录只保存在这台设备上，可在“备份”中导出。</p>`, 'c-me');
+  route(/^\/c\/favs$/, () => topbar('收藏的饮品') + (S.favs.length ? `<div class="list">${S.favs.map(id => DRINKS.find(d => d.id === id)).filter(Boolean).map(d => `<a class="rc" href="#/c/d/${d.id}"><div class="sw" style="background:${grad(drinkColor(d))}"></div><div class="grow"><div class="t"><b>${esc(d.zh)}</b><i>${esc(d.en || '')}</i></div></div></a>`).join('')}</div>` : '<div class="empty">还没有收藏</div>'), 'c-me');
+
+  // 口味画像（字段来自 96 模板）
+  route(/^\/c\/profile$/, () => {
+    const TP = K.tasteProfile || {};
+    const axes = toArr(TP.axes).length ? TP.axes : [];
+    after(() => { $$('[data-ax]').forEach(i => i.oninput = () => { S.profile[i.dataset.ax] = +i.value; i.nextElementSibling.textContent = i.value; save(); }); $$('[data-pf]').forEach(i => i.oninput = () => { S.profile[i.dataset.pf] = i.value; save(); }); });
+    const recs = profileRecs();
+    return topbar('我的口味画像') + `<p class="muted" style="margin-top:-6px">让买豆不靠运气：标出你的偏好，下面会按产区风味给出参考。</p>
+      ${axes.length ? `<div class="card">${axes.map(a => `<div class="cup-row"><div><b>${esc(a.zh)}</b>${a.scale ? `<div class="faint small">${esc(a.scale)}</div>` : ''}</div><div class="row"><input type="range" min="1" max="5" step="1" data-ax="${esc(a.key)}" value="${S.profile[a.key] || 3}" style="flex:1;accent-color:var(--gold)"><output style="width:24px;text-align:right">${S.profile[a.key] || 3}</output></div></div>`).join('')}</div>` : ''}
+      <div class="card"><h3>喜欢与讨厌</h3><label class="small">喜欢的风味<input class="txt" data-pf="likes" value="${esc(S.profile.likes || '')}" placeholder="如 柑橘、花香、红茶"></label>
+        <label class="small" style="display:block;margin-top:8px">讨厌的风味（比喜欢清单更有用）<input class="txt" data-pf="dislikes" value="${esc(S.profile.dislikes || '')}" placeholder="如 发酵过度、烟熏"></label></div>
+      ${recs.length ? `<div class="card"><h3>可以试试的产区</h3>${recs.map(o => `<a class="ing-item" href="#/c/origin/${o.id}"><span><b>${esc(o.zh)}</b><br><span class="faint">${esc(toArr(o.flavor).slice(0, 4).join('、'))}</span></span><span>›</span></a>`).join('')}<p class="faint small">按你填写的喜欢/讨厌风味与产区风味词匹配。</p></div>` : ''}
+      <a class="card" href="#/c/tool/wheel" style="display:block;color:inherit"><b>用风味轮找词</b></a>`;
+  }, 'c-me');
+  function profileRecs() {
+    const like = (S.profile.likes || '').split(/[,，、\s]+/).filter(Boolean), dis = (S.profile.dislikes || '').split(/[,，、\s]+/).filter(Boolean);
+    if (!like.length) return [];
+    return (BE.origins || []).map(o => { const f = toArr(o.flavor).join(' '); let s = 0; like.forEach(w => { if (f.includes(w)) s += 2; }); dis.forEach(w => { if (f.includes(w)) s -= 3; }); return [o, s]; }).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 6).map(x => x[0]);
+  }
+  // 供应商通讯录（字段来自 97 模板，只存本机）
+  route(/^\/c\/suppliers$/, () => topbar('供应商通讯录', true, `<button class="btn sm" data-act="c-sup">${ic('plus')}添加</button>`) + `<p class="faint" style="margin-top:-6px">出事时能立刻找到人。只写亲测过的信息；只保存在这台设备上。</p>
+    ${S.suppliers.length ? `<div class="list">${S.suppliers.map(s => `<button class="rc" data-act="c-sup" data-id="${s.id}" style="text-align:left;width:100%"><div class="sw c-sw">${esc((s.type || '供')[0])}</div><div class="grow"><div class="t"><b>${esc(s.name)}</b><i>${esc(s.type || '')}</i></div><div class="ings">${esc([s.contact, s.phone, s.note].filter(Boolean).join(' · '))}</div></div><div class="abv"><b>${esc(s.grade || '')}</b></div></button>`).join('')}</div>` : '<div class="empty">还没有记录</div>'}`, 'c-me');
+  act('c-sup', el => {
+    const ex = el.dataset.id ? S.suppliers.find(x => x.id === el.dataset.id) : null, v = ex || {};
+    const s = sheet(`<h3>${ex ? '编辑' : '添加'}供应商</h3><div class="lgrid">
+      <label class="span2">名称<input class="txt" name="name" value="${esc(v.name || '')}"></label>
+      <label>类别<select class="txt" name="type">${['生豆商', '熟豆烘焙商', '设备经销商', '设备维修', '耗材', '培训与顾问', '物流与仓储'].map(t => `<option ${v.type === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label>评级<select class="txt" name="grade">${['', 'A', 'B', 'C'].map(t => `<option ${v.grade === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label>联系人<input class="txt" name="contact" value="${esc(v.contact || '')}"></label><label>电话<input class="txt" name="phone" inputmode="tel" value="${esc(v.phone || '')}"></label>
+      <label class="span2">备注（起订量、结算、样品政策等）<input class="txt" name="note" value="${esc(v.note || '')}"></label></div>
+      <div class="sheet-foot">${ex ? `<button class="btn" data-del>${ic('trash')}</button>${v.phone ? `<a class="btn" href="tel:${esc(v.phone)}">拨打</a>` : ''}` : ''}<button class="btn primary grow" data-save>保存</button></div>`);
+    const f = n => s.querySelector(`[name=${n}]`);
+    s.addEventListener('click', e => {
+      if (e.target.closest('[data-del]')) { if (!confirm('删除？')) return; S.suppliers = S.suppliers.filter(x => x !== ex); save(); closeSheet(); render(); }
+      if (e.target.closest('[data-save]')) { if (!f('name').value.trim()) return toast('请填写名称'); const o = ex || { id: uid() }; ['name', 'type', 'grade', 'contact', 'phone', 'note'].forEach(n => o[n] = f(n).value.trim()); if (!ex) S.suppliers.unshift(o); save(); closeSheet(); render(); }
+    });
+  });
+};
