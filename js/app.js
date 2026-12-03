@@ -1183,8 +1183,20 @@
         try {
           const r = await V.ocr(f, { engine: eng, onProgress: (p, t) => { const bar = $('#scBar', s); bar && (bar.style.width = Math.max(3, p * 100) + '%'); msg(t + (p ? ` ${Math.round(p * 100)}%` : '')); } });
           const other = r.engine === 'paddle' ? 'tess' : 'paddle';
-          body.innerHTML = `<img class="sc-prev" src="${prev}" alt=""><label class="small faint" style="display:block;margin-top:10px">识别到的文字（${r.engine === 'paddle' ? '中文增强识别' : '轻量识别'}；不准时可以直接修改，再点“重新匹配”）<textarea class="note" id="scText">${esc(r.text)}</textarea></label>
-            <div class="row wrap"><button class="btn sm" id="scRe">重新匹配</button><button class="btn sm" id="scOther">改用${other === 'paddle' ? '中文增强识别' : '轻量识别'}再认一次</button></div><div id="scRes" style="margin-top:12px"></div>`;
+          const lg = V.langs(r.text), P = V.packs.list, on = V.packs.on();
+          // 认得没把握、又没装语言包时，提示可能是别的文字：可以直接在这里下载对应语言包再认一次
+          const miss = Object.keys(P).filter(k => !on.includes(k));
+          const unsure = r.engine === 'paddle' && miss.length && (r.confidence < 85 || r.text.replace(/\s/g, '').length < 12);
+          body.innerHTML = `<img class="sc-prev" src="${prev}" alt=""><label class="small faint" style="display:block;margin-top:10px">识别到的文字（${r.engine === 'paddle' ? '中文增强识别' : '轻量识别'}${(r.packs || []).length ? ' + ' + r.packs.map(k => P[k].name).join('、') + '语言包' : ''}${lg.length ? '；看起来是' + lg.map(l => l.name).join('、') : ''}；不准时可以直接修改，再点“重新匹配”）<textarea class="note" id="scText">${esc(r.text)}</textarea></label>
+            <div class="row wrap"><button class="btn sm" id="scRe">重新匹配</button><button class="btn sm" id="scOther">改用${other === 'paddle' ? '中文增强识别' : '轻量识别'}再认一次</button></div>
+            ${r.engine === 'paddle' && miss.length ? `<details style="margin-top:10px"${unsure ? ' open' : ''}><summary class="faint small">${unsure ? '认得不太准？' : ''}照片上是韩文、俄文等其他文字？</summary><p class="faint small" style="margin:6px 0 4px">下载对应语言包后会自动再认一次（下载一次，之后离线可用）：</p><div class="chips">${miss.map(k => `<button class="chip sm" data-pack="${k}">${esc(P[k].name)} · ${Math.round(P[k].size / 1048576)}MB</button>`).join('')}</div></details>` : ''}
+            <div id="scRes" style="margin-top:12px"></div>`;
+          body.querySelectorAll('[data-pack]').forEach(pb => pb.onclick = async () => {
+            const k = pb.dataset.pack;
+            body.innerHTML = `<img class="sc-prev" src="${prev}" alt=""><div class="meter" style="margin:10px 0 4px"><i id="scBar" style="width:3%"></i></div><p class="faint small" id="scMsg">准备中…</p>`;
+            try { await V.packs.add(k, (p, t) => { const bar = $('#scBar', s); bar && (bar.style.width = Math.max(3, p * 100) + '%'); msg(`${t} ${Math.round(p * 100)}%`); }); recog('paddle'); }
+            catch (err) { console.error(err); msg('语言包下载失败，请联网后重试。'); }
+          });
           const run = () => { $('#scRes', s).innerHTML = (r.text ? o.onText($('#scText', s).value, f, s) : '') || `<p class="faint">${r.text ? '没有匹配到。' : '没有认出文字。'}可以修改上面的文字后重试，或靠近一点、让文字横平竖直、光线充足再拍。</p>`; };
           $('#scRe', s).onclick = run; run();
           $('#scOther', s).onclick = () => { body.innerHTML = `<img class="sc-prev" src="${prev}" alt=""><div class="meter" style="margin:10px 0 4px"><i id="scBar" style="width:3%"></i></div><p class="faint small" id="scMsg">准备中…</p>`; recog(other); };
@@ -1197,14 +1209,35 @@
     });
     return s;
   }
+  // 日本、韩国、俄语酒单上常见的经典鸡尾酒写法（按英文名对应；只用于识图匹配，不显示）
+  const RECIPE_ALIAS = {
+    // 酒单上单写“马天尼”时指的就是干马天尼
+    'Dry Martini': ['ドライマティーニ', '드라이 마티니', 'マティーニ', '마티니'], 'Negroni': ['ネグローニ', '네그로니', 'Негрони'],
+    'Mojito': ['モヒート', '모히토', 'Мохито'], 'Margarita': ['マルガリータ', '마가리타', 'Маргарита'], 'Daiquiri': ['ダイキリ', '다이키리', 'Дайкири'],
+    'Manhattan': ['マンハッタン', '맨해튼', 'Манхэттен'], 'Old Fashioned': ['オールドファッションド', '올드 패션드', 'Олд фэшн'], 'Cosmopolitan': ['コスモポリタン', '코스모폴리탄', 'Космополитен'],
+    'Moscow Mule': ['モスコミュール', '모스코 뮬', 'Московский мул'], 'Gin Tonic': ['ジントニック', '진토닉', 'Джин-тоник'], 'Gin Fizz': ['ジンフィズ', '진 피즈'],
+    'Tom Collins': ['トムコリンズ', '톰 콜린스'], 'Gimlet': ['ギムレット', '김렛'], 'Sidecar': ['サイドカー', '사이드카'], 'White Lady': ['ホワイトレディ', '화이트 레이디'],
+    'Cuba Libre': ['キューバリブレ', '쿠바 리브레', 'Куба либре'], 'Pina Colada': ['ピニャコラーダ', '피냐 콜라다', 'Пина колада'], 'Mai Tai': ['マイタイ', '마이타이', 'Май тай'],
+    'Long Island Iced Tea': ['ロングアイランドアイスティー', '롱 아일랜드 아이스티', 'Лонг-Айленд'], 'Bloody Mary': ['ブラッディマリー', '블러디 메리', 'Кровавая Мэри'],
+    'Screwdriver': ['スクリュードライバー', '스크루드라이버', 'Отвертка'], 'Salty Dog': ['ソルティドッグ', '솔티 독'], 'Whiskey Sour': ['ウイスキーサワー', '위스키 사워', 'Виски сауэр'],
+    'Mint Julep': ['ミントジュレップ', '민트 줄렙'], 'Espresso Martini': ['エスプレッソマティーニ', '에스프레소 마티니', 'Эспрессо мартини'], 'Aperol Spritz': ['アペロールスプリッツ', '아페롤 스프리츠', 'Апероль шприц'],
+    'Americano': ['アメリカーノ'], 'Sazerac': ['サゼラック', '사제락'], 'Singapore Sling': ['シンガポールスリング', '싱가포르 슬링'], 'Tequila Sunrise': ['テキーラサンライズ', '데킬라 선라이즈', 'Текила санрайз'],
+    'Black Russian': ['ブラックルシアン', '블랙 러시안', 'Черный русский'], 'White Russian': ['ホワイトルシアン', '화이트 러시안', 'Белый русский'], 'Kir Royale': ['キールロワイヤル', '키르 로얄'],
+    'Kir': ['キール'], 'Mimosa': ['ミモザ', '미모사', 'Мимоза'], 'Bellini': ['ベリーニ', '벨리니', 'Беллини'], 'Grasshopper': ['グラスホッパー', '그래스호퍼'], 'Alexander': ['アレキサンダー', '알렉산더'],
+    'Rob Roy': ['ロブロイ', '롭 로이'], 'Rusty Nail': ['ラスティネイル', '러스티 네일'], 'Godfather': ['ゴッドファーザー', '갓파더'], 'Irish Coffee': ['アイリッシュコーヒー', '아이리시 커피'],
+    'Whisky Highball': ['ハイボール', '하이볼'], 'Mizuwari': ['水割り'], 'Caipirinha': ['カイピリーニャ', '카이피리냐', 'Кайпиринья'], 'Paloma': ['パロマ', '팔로마'],
+    'Sex on the Beach': ['セックスオンザビーチ', '섹스 온 더 비치', 'Секс на пляже'], 'Sangria': ['サングリア', '상그리아', 'Сангрия'], 'Michelada': ['ミチェラーダ'],
+  };
+  // 品牌在本国酒标上的写法
+  const BRAND_ALIAS = { 'Jinro / Chamisul': ['진로', '참이슬'] };
   // 品牌 / 材料 / 配方候选
   let CAND = null;
   function cocktailCandidates() {
     if (CAND) return CAND;
     const brands = [], ings = [], recs = [];
-    SP.forEach(s => (s.brands || []).forEach((b, k) => brands.push({ names: [b.zh, b.en, ...(b.products || []).map(p => String(p).replace(/\d+(\.\d+)?\s*%.*$/, '').trim())].filter(Boolean), item: { s: s.id, k } })));
+    SP.forEach(s => (s.brands || []).forEach((b, k) => brands.push({ names: [b.zh, b.en, ...(BRAND_ALIAS[b.en] || []), ...(b.products || []).map(p => String(p).replace(/\d+(\.\d+)?\s*%.*$/, '').trim())].filter(Boolean), item: { s: s.id, k } })));
     D.ingredients.forEach(x => { if (x.id === 'other' || x.id === 'citrus') return; ings.push({ names: [x.zh, x.en, ...(x.aliases || []), ...(x.brands || []).flatMap(b => b.split(/(?<=[一-鿿）)])\s+(?=[A-Za-z])/))].filter(n => n && n.length >= 2), item: x.id }); });
-    ALL.forEach(r => recs.push({ names: [r.zh.length >= 2 ? r.zh : '', r.en && r.en.length >= 4 ? r.en : ''].filter(Boolean), item: r.id }));
+    ALL.forEach(r => recs.push({ names: [r.zh.length >= 2 ? r.zh : '', r.en && r.en.length >= 4 ? r.en : '', ...(RECIPE_ALIAS[r.en] || [])].filter(Boolean), item: r.id }));
     return (CAND = { brands, ings, recs });
   }
   function cocktailScanResult(text) {
@@ -1212,7 +1245,7 @@
     const rc = V.match(text, c.recs, { min: 6, fuzzy: false }).slice(0, 30);
     // 酒单上的酒名（如 Espresso Martini）先从文字里去掉，避免被误认成品牌或材料
     // 酒单一行一款：含已认出酒名的整行去掉（增强识别常把空格吃掉，如“EspressoMartini意式咖啡马天尼78”，按词替换去不干净）
-    const keys = rc.flatMap(m => { const r = BY[m.item]; return [r.zh, r.en, m.hit].filter(Boolean).map(n => /[一-鿿]/.test(n) ? 'Z' + V.normZh(n) : 'E' + V.normEn(n)); }).filter(k => k.length > 3);
+    const keys = rc.flatMap(m => { const r = BY[m.item]; return [r.zh, r.en, m.hit].filter(Boolean).map(n => /[一-鿿]/.test(n) || !V.normEn(n) ? 'Z' + V.normZh(n) : 'E' + V.normEn(n)); }).filter(k => k.length > 3);
     // 只认出一款时多半是酒标（如 Martini 品牌），只去掉酒名本身，不删整行
     let rest = rc.length >= 2 ? text.split('\n').filter(l => { const z = V.normZh(l), e = V.normEn(l); return !keys.some(k => k[0] === 'Z' ? z.includes(k.slice(1)) : e.includes(k.slice(1))); }).join('\n') : text;
     if (rc.length < 2) rc.forEach(m => { const r = BY[m.item]; [r.zh, r.en, m.hit].filter(Boolean).forEach(n => { rest = rest.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*'), 'ig'), ' '); }); });
@@ -1337,7 +1370,10 @@
         <div class="row" style="justify-content:space-between;padding:6px 0"><span>吧台替代宽容度</span><div class="seg">${Object.entries(TOL_L).map(([k, v]) => `<button class="${store.set.tol === k ? 'on' : ''}" data-act="tol" data-v="${k}">${v}</button>`).join('')}</div></div>
         ${V ? `<div class="row" style="justify-content:space-between;padding:6px 0"><span>识图引擎</span><div class="seg">${[['paddle', '中文增强'], ['tess', '轻量']].map(([k, v]) => `<button class="${V.engine.get() === k ? 'on' : ''}" data-act="ocreng" data-v="${k}">${v}</button>`).join('')}</div></div>
         <p class="faint small" style="margin:0">中文增强（PaddleOCR）认中文豆袋、酒标准得多，首次需下载约 31MB；轻量（Tesseract）约 9MB，中文小字较弱。都在本机识别，照片不上传。</p>
-        <button class="btn sm" data-act="ocrdl" id="ocrDl" style="margin-top:8px">${ic('download')}现在下载中文增强识别，之后离线可用</button>` : ''}</div>
+        <button class="btn sm" data-act="ocrdl" id="ocrDl" style="margin-top:8px">${ic('download')}现在下载中文增强识别，之后离线可用</button>
+        <h4 style="margin:14px 0 4px">其他语言</h4>
+        <p class="faint small" style="margin:0 0 6px">中文增强识别本身认简体、繁体、英文、日文，法、西、德等语言的大部分字母也能认。下面的语言包按需下载，装上后增强识别会自动用它们再核对一遍没把握的文字。</p>
+        ${Object.entries(V.packs.list).map(([k, p]) => `<div class="ing-item"><span class="grow"><b>${esc(p.name)}</b> <span class="faint small">${esc(p.desc)} · 约 ${Math.round(p.size / 1048576)}MB</span></span>${V.packs.on().includes(k) ? `<button class="btn sm" data-act="ocrpackrm" data-k="${k}">移除</button>` : `<button class="btn sm" data-act="ocrpack" data-k="${k}">${ic('download')}下载</button>`}</div>`).join('')}` : ''}</div>
       <div class="card menu">
         <a href="#/c">${ic('swapmode')}<span class="grow">切换到 Coffee 咖啡</span></a>
         <a href="#/">${ic('home')}<span class="grow">回到启动选择页</span></a>
@@ -1533,6 +1569,12 @@
       try { await V.prefetch((p, t) => { el.textContent = `${t.replace(/（.*）/, '')} ${Math.round(p * 100)}%`; }); el.textContent = '中文增强识别已就绪，可离线使用'; toast('下载完成'); }
       catch (e) { console.error(e); el.disabled = false; el.textContent = '下载失败，点此重试（需要联网）'; }
     },
+    ocrpack: async el => {
+      if (el.disabled) return; el.disabled = true;
+      try { await V.packs.add(el.dataset.k, p => { el.textContent = `下载中 ${Math.round(p * 100)}%`; }); toast(V.packs.list[el.dataset.k].name + '语言包已就绪'); render(); }
+      catch (e) { console.error(e); el.disabled = false; el.textContent = '下载失败，点此重试'; }
+    },
+    ocrpackrm: async el => { await V.packs.remove(el.dataset.k); toast('已移除'); render(); },
     try: el => { const id = el.dataset.id, v = el.dataset.v; if (store.tried[id] === v) delete store.tried[id]; else store.tried[id] = v; save(); render(); },
     stepmode: () => { const id = location.hash.split('/r/')[1]; BY[decodeURIComponent(id)] && stepMode(BY[decodeURIComponent(id)]); },
     lab: el => { closeSheet(); go(`#/lab?from=${encodeURIComponent(el.dataset.id)}${el.dataset.edit ? '&edit=1' : ''}`); },

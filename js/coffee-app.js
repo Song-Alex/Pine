@@ -420,21 +420,55 @@ window.PINE_COFFEE_INIT = api => {
   // ---------------------------------------------------------------- 识图：豆袋 / 咖啡知识
   const V = window.PineVision;
   // 处理法：第一个词是显示用的名称，后面是豆袋上常见的写法
-  const PROC_WORDS = [['水洗', 'washed', 'lavado', '全水洗', 'fully washed', 'wet process'], ['半水洗', 'semi-washed', 'semi washed'],
-    ['日晒', 'natural process', 'naturally processed', 'natural', 'dry process', '自然处理', '干燥处理'], ['蜜处理', 'honey process', 'honey processed', 'pulped natural'],
-    ['红蜜', 'red honey'], ['黑蜜', 'black honey'], ['黄蜜', 'yellow honey'], ['白蜜', 'white honey'],
-    ['厌氧', 'anaerobic', '厌氧发酵'], ['双重厌氧', 'double anaerobic'], ['湿刨', 'wet hulled', 'wet-hulled', 'giling basah'],
-    ['二氧化碳浸渍', 'carbonic maceration'], ['酒桶', 'barrel aged', 'barrel'], ['红酒处理', 'wine process'], ['乳酸发酵', 'lactic'], ['酵母发酵', 'yeast'],
-    ['热冲击', 'thermal shock'], ['低温发酵', 'cold fermentation'], ['双重发酵', 'double fermentation'], ['共发酵', 'co-ferment', 'co-fermented', 'infused'],
-    ['季风处理', 'monsooned'], ['低因', 'decaf', '低咖啡因', '脱因', '去咖啡因', 'swiss water', '瑞士水']];
-  // 中文常见异译（含台港译名）；只收能确认对应关系的
-  const ORIGIN_ALIAS = { ethiopia: ['埃塞', '衣索比亚', '依索比亚'], kenya: ['肯亚'], rwanda: ['卢安达'], burundi: ['蒲隆地'], tanzania: ['坦尚尼亚'],
-    guatemala: ['瓜地马拉'], honduras: ['宏都拉斯'], 'costa-rica': ['哥斯大黎加'], indonesia: ['印尼', '苏门答腊', 'Sumatra'], china: ['云南', 'Yunnan'], 'dominican-republic': ['多明尼加'] };
-  const REGION_ALIAS = { '耶加雪菲': ['耶加雪啡', '耶加切夫', '耶加', 'Yirgachefe', 'Yirga Cheffe'], '西达摩': ['西达马', 'Sidamo'], '古吉': ['罕贝拉', 'Hambela'],
-    '金玛': ['吉玛'], '涅里': ['尼耶利'], '乌伊拉': ['薇拉'], '纳里尼奥': ['娜玲珑'], '薇薇特南果': ['韦韦特南戈'], '塔拉珠': ['塔拉苏'], '波奎特': ['波魁特'],
-    '迦佑': ['加约'], '蓝山法定产区': ['蓝山'], '科纳': ['可娜'], '塞拉多': ['喜拉朵'] };
-  const VARIETY_ALIAS = { '瑰夏': ['艺伎', '艺妓', '给夏'], '原生种/传家种': ['原生品种', '埃塞原生种', 'Heirloom'], '铁皮卡': ['帝比卡', '铁比卡'], '波旁': ['波本'],
-    Catuai: ['卡杜艾', '卡图艾'], Pacamara: ['帕卡马拉'], Maragogype: ['象豆'], Pacas: ['帕卡斯'], Sidra: ['希爪', '西德拉'], Castillo: ['卡斯蒂略'], '劳瑞纳': ['尖身波旁'], 'Mundo Novo': ['新世界'] };
+  // 含西、葡、法、德、意、日、韩、俄文的常见写法（比对前会去掉重音符号，é 与 e 视为相同）
+  const PROC_WORDS = [['水洗', 'washed', 'lavado', 'lavé', 'gewaschen', 'nassaufbereitet', 'lavato', 'fully washed', 'wet process', 'proceso húmedo', 'beneficio húmedo', 'voie humide', 'ウォッシュト', '水洗式', '워시드', 'мытая', 'мытый'],
+    ['半水洗', 'semi-washed', 'semi washed', 'semi lavado', 'semilavado', 'セミウォッシュト'],
+    ['日晒', 'natural process', 'naturally processed', 'natural', 'naturale', 'naturel', 'naturbelassen', 'dry process', 'proceso seco', 'beneficio seco', 'voie sèche', 'trocken aufbereitet', 'ナチュラル', '내추럴', '네추럴', 'натуральная', 'натуральный', '自然处理', '干燥处理'],
+    ['蜜处理', 'honey process', 'honey processed', 'pulped natural', 'proceso miel', 'proceso honey', 'ハニー', 'ハニープロセス', '허니', '허니 프로세스', 'хани'],
+    ['红蜜', 'red honey', 'miel roja', 'レッドハニー', '레드 허니'], ['黑蜜', 'black honey', 'miel negra', 'ブラックハニー', '블랙 허니'],
+    ['黄蜜', 'yellow honey', 'miel amarilla', 'イエローハニー', '옐로 허니'], ['白蜜', 'white honey', 'miel blanca', 'ホワイトハニー', '화이트 허니'],
+    ['厌氧', 'anaerobic', 'anaeróbico', 'anaeróbica', 'anaérobie', 'anaerob', 'anaerobico', 'アナエロビック', '嫌気性発酵', '애너로빅', '무산소 발효', 'анаэробная', 'анаэробный', '厌氧发酵'],
+    ['双重厌氧', 'double anaerobic', 'doble anaeróbico', 'ダブルアナエロビック', '더블 애너로빅'],
+    ['湿刨', 'wet hulled', 'wet-hulled', 'giling basah', 'スマトラ式'],
+    ['二氧化碳浸渍', 'carbonic maceration', 'maceración carbónica', 'macération carbonique', 'カーボニックマセレーション', '카보닉 마세레이션', 'карбоническая мацерация'],
+    ['酒桶', 'barrel aged', 'barrel'], ['红酒处理', 'wine process'], ['乳酸发酵', 'lactic', 'láctico', 'láctica', 'ラクティック', '락틱'], ['酵母发酵', 'yeast', 'levadura', 'イースト', '이스트'],
+    ['热冲击', 'thermal shock', 'choque térmico', 'サーマルショック'], ['低温发酵', 'cold fermentation'], ['双重发酵', 'double fermentation', 'doble fermentación'],
+    ['共发酵', 'co-ferment', 'co-fermented', 'infused', 'cofermentado', 'cofermentación'],
+    ['季风处理', 'monsooned'], ['低因', 'decaf', 'descafeinado', 'décaféiné', 'entkoffeiniert', 'decaffeinato', 'カフェインレス', 'デカフェ', '디카페인', 'без кофеина', '低咖啡因', '脱因', '去咖啡因', 'swiss water', '瑞士水']];
+  // 中文常见异译（含台港译名），以及西、葡、法、德、意、日、韩、俄文国名；只收能确认对应关系的
+  const ORIGIN_ALIAS = { ethiopia: ['埃塞', '衣索比亚', '依索比亚', 'Etiopía', 'Etiópia', 'Éthiopie', 'Äthiopien', 'Etiopia', 'エチオピア', '에티오피아', 'Эфиопия'],
+    kenya: ['肯亚', 'Kenia', 'Quênia', 'ケニア', '케냐', 'Кения'], rwanda: ['卢安达', 'Ruanda', 'ルワンダ', '르완다', 'Руанда'], burundi: ['蒲隆地', 'ブルンジ', '부룬디', 'Бурунди'],
+    tanzania: ['坦尚尼亚', 'Tanzanie', 'Tansania', 'Tanzânia', 'タンザニア', '탄자니아', 'Танзания'], uganda: ['Ouganda', 'ウガンダ', '우간다', 'Уганда'],
+    malawi: ['マラウイ', '말라위', 'Малави'], zambia: ['Zambie', 'Sambia', 'ザンビア', '잠비아', 'Замбия'], zimbabwe: ['ジンバブエ', '짐바브웨', 'Зимбабве'],
+    'dr-congo': ['RD Congo', 'コンゴ民主共和国', '콩고민주공화국'], cameroon: ['Camerún', 'Cameroun', 'Kamerun', 'Camarões', 'Camerun', 'カメルーン', '카메룬', 'Камерун'],
+    'cote-divoire': ['Ivory Coast', 'Costa de Marfil', 'Costa do Marfim', 'Elfenbeinküste', "Costa d'Avorio", 'コートジボワール', '코트디부아르'],
+    madagascar: ['Madagaskar', 'マダガスカル', '마다가스카르', 'Мадагаскар'],
+    brazil: ['Brasil', 'Brésil', 'Brasilien', 'Brasile', 'ブラジル', '브라질', 'Бразилия'], colombia: ['Colombie', 'Kolumbien', 'Colômbia', 'コロンビア', '콜롬비아', 'Колумбия'],
+    peru: ['Perú', 'Pérou', 'ペルー', '페루', 'Перу'], ecuador: ['Équateur', 'Equador', 'エクアドル', '에콰도르', 'Эквадор'], bolivia: ['Bolivie', 'Bolivien', 'ボリビア', '볼리비아', 'Боливия'],
+    venezuela: ['ベネズエラ', '베네수엘라', 'Венесуэла'], guatemala: ['瓜地马拉', 'グアテマラ', '과테말라', 'Гватемала'], honduras: ['宏都拉斯', 'ホンジュラス', '온두라스', 'Гондурас'],
+    'el-salvador': ['エルサルバドル', '엘살바도르'], nicaragua: ['ニカラグア', '니카라과', 'Никарагуа'], 'costa-rica': ['哥斯大黎加', 'コスタリカ', '코스타리카', 'Коста-Рика'],
+    panama: ['Panamá', 'パナマ', '파나마', 'Панама'], mexico: ['México', 'Mexique', 'Mexiko', 'Messico', 'メキシコ', '멕시코', 'Мексика'],
+    jamaica: ['Jamaïque', 'Jamaika', 'Giamaica', 'ジャマイカ', '자메이카', 'Ямайка'], 'puerto-rico': ['Porto Rico', 'プエルトリコ', '푸에르토리코', 'Пуэрто-Рико'],
+    cuba: ['キューバ', '쿠바', 'Куба'], haiti: ['Haití', 'Haïti', 'ハイチ', '아이티', 'Гаити'],
+    'dominican-republic': ['多明尼加', 'República Dominicana', 'République dominicaine', 'Dominikanische Republik', 'Repubblica Dominicana', 'ドミニカ共和国', '도미니카 공화국', 'Доминиканская Республика'],
+    hawaii: ['Hawái', 'Havaí', 'ハワイ', '하와이', 'Гавайи'], vietnam: ['Viet Nam', 'Việt Nam', 'Vietnã', 'ベトナム', '베트남', 'Вьетнам'],
+    indonesia: ['印尼', '苏门答腊', 'Sumatra', 'Indonésie', 'Indonesien', 'Indonésia', 'インドネシア', '인도네시아', 'Индонезия'], india: ['Indien', 'Índia', 'インド', 'Индия'],
+    'papua-new-guinea': ['Papouasie-Nouvelle-Guinée', 'Papua-Neuguinea', 'Papúa Nueva Guinea', 'パプアニューギニア', '파푸아뉴기니'],
+    china: ['云南', 'Yunnan', '중국', 'Китай'], thailand: ['Tailandia', 'Thaïlande', 'Tailândia', '태국', 'Таиланд', 'ประเทศไทย'],
+    philippines: ['Filipinas', 'Philippinen', 'Filippine', 'フィリピン', '필리핀', 'Филиппины'], 'timor-leste': ['Timor Oriental', 'Osttimor', '東ティモール', '동티모르', 'Восточный Тимор'],
+    yemen: ['Yémen', 'Jemen', 'Iêmen', 'イエメン', '예멘', 'Йемен'], 'saudi-arabia': ['Arabia Saudita', 'Arabie saoudite', 'Saudi-Arabien', 'サウジアラビア', '사우디아라비아', 'Саудовская Аравия'],
+    oman: ['Omán', 'オマーン', 'Оман'] };
+  const REGION_ALIAS = { '耶加雪菲': ['耶加雪啡', '耶加切夫', '耶加', 'Yirgachefe', 'Yirga Cheffe', 'イルガチェフェ', '예가체프'], '西达摩': ['西达马', 'Sidamo', 'シダモ', '시다모'],
+    '古吉': ['罕贝拉', 'Hambela', 'グジ', '구지'], '金玛': ['吉玛'], '涅里': ['尼耶利'], '乌伊拉': ['薇拉', 'ウィラ'], '纳里尼奥': ['娜玲珑'], '薇薇特南果': ['韦韦特南戈', 'ウエウエテナンゴ'],
+    '塔拉珠': ['塔拉苏'], '波奎特': ['波魁特', 'ボケテ'], '安提瓜': ['アンティグア', '안티구아'], '曼特宁': ['マンデリン', '만델링'],
+    '迦佑': ['加约'], '蓝山法定产区': ['蓝山', 'ブルーマウンテン', '블루마운틴'], '科纳': ['可娜', 'コナ', '코나'], '塞拉多': ['喜拉朵', 'セラード'] };
+  // 品种：日文片假名、韩文，以及拉美豆袋上的西、葡文写法
+  const VARIETY_ALIAS = { '瑰夏': ['艺伎', '艺妓', '给夏', 'ゲイシャ', 'ゲシャ', '게이샤', 'Гейша'], '原生种/传家种': ['原生品种', '埃塞原生种', 'Heirloom', 'エアルーム', '에어룸'],
+    '铁皮卡': ['帝比卡', '铁比卡', 'Típica', 'Tipica', 'ティピカ', '티피카', 'Типика'], '波旁': ['波本', 'Borbón', 'ブルボン', '버번', 'Бурбон'],
+    '黄波旁': ['Bourbon Amarelo', 'Borbón Amarillo', 'イエローブルボン', '옐로 버번'], '粉红波旁': ['Bourbon Rosado', 'Borbón Rosado', 'ピンクブルボン', '핑크 버번'],
+    '卡杜拉': ['カトゥーラ', '카투라', 'Катурра'], Catuai: ['卡杜艾', '卡图艾', 'Catuaí', 'カトゥアイ', 'カツアイ', '카투아이'], Pacamara: ['帕卡马拉', 'パカマラ', '파카마라'],
+    Maragogype: ['象豆', 'マラゴジッペ', '마라고지페'], Pacas: ['帕卡斯', 'パカス', '파카스'], Sidra: ['希爪', '西德拉', 'シドラ', '시드라'], Castillo: ['卡斯蒂略', 'カスティージョ', '카스티요'],
+    '劳瑞纳': ['尖身波旁', 'ラウリーナ', '라우리나'], 'Mundo Novo': ['新世界', 'ムンドノーボ', '문도노보'], '卡蒂姆': ['カティモール', '카티모르'] };
   // 拆分“A / B”“A（B）”“A、B”这类写法为多个名称；“北部”“中部”这种太泛的地名不单独用
   const splitNames = (...ns) => ns.flatMap(n => String(n || '').split(/\s*[\/、,，;；（）()]\s*/)).map(s => s.trim()).filter(n => n.length >= 2 && !/^(东|南|西|北|中)(部|方)?(省|高地)?$|^Central$/.test(n));
   let COFCAND = null;
@@ -454,23 +488,125 @@ window.PINE_COFFEE_INIT = api => {
     return (COFCAND = { o, vr, pr, all });
   }
   // 豆袋上“键：值”写法的字段
-  const LABELS = [['origin', /^(产区|产地|产国|国家|原产地|地区|小产区|origin|region|country)$/i], ['variety', /^(品种|豆种|树种|variety|varietal|cultivar)$/i],
-    ['process', /^(处理法|处理方式|处理|加工方式|process|processing)$/i], ['altitude', /^(海拔|种植海拔|altitude|elevation)$/i], ['roastLevel', /^(烘焙度|烘焙程度|焙度|roast|roast level)$/i],
-    ['flavor', /^(风味|风味描述|风味特征|杯测风味|杯测|口感|flavou?r|flavou?r notes|tasting notes|notes|cup notes)$/i], ['farm', /^(庄园|农场|处理站|处理厂|合作社|生产者|生产商|producer|farm|finca|estate|washing station|station|cooperative)$/i]];
+  // 键名含西、葡、法、德、意、日、韩、俄文（比对前去掉重音、转小写）
+  const LABELS = [['origin', /^(产区|产地|产国|国家|原产地|原产国|地区|小产区|origin|region|country|origen|pais|region|procedencia|origem|regiao|origine|pays|herkunft|ursprung|land|anbaugebiet|paese|regione|産地|生産国|生産地|原産国|原産国名|地域|エリア|원산지|산지|지역|국가|생산지|происхождение|страна|регион)$/i],
+    ['variety', /^(品种|豆种|树种|variety|varietal|cultivar|variedad|variedade|variete|sorte|varietat|varieta|品種|품종|сорт|разновидность)$/i],
+    ['process', /^(处理法|处理方式|处理|加工方式|process|processing|proceso|procesamiento|processo|processamento|procede|traitement|aufbereitung|verarbeitung|lavorazione|精製|精製方法|精製法|プロセス|処理|가공|가공방식|가공법|프로세스|обработка|способ обработки)$/i],
+    ['altitude', /^(海拔|种植海拔|altitude|elevation|altitud|altura|hohe|anbauhohe|altitudine|標高|고도|재배 고도|высота)$/i],
+    ['roastLevel', /^(烘焙度|烘焙程度|焙度|roast|roast level|tueste|tostado|nivel de tueste|torra|torrefaction|rostung|rostgrad|tostatura|焙煎度|焙煎|로스팅|로스팅 포인트|로스팅 레벨|배전도|обжарка|степень обжарки)$/i],
+    ['flavor', /^(风味|风味描述|风味特征|杯测风味|杯测|口感|flavou?r|flavou?r notes|tasting notes|notes|cup notes|notas|notas de cata|perfil|sabor|notas sensoriais|notes de degustation|aromes|geschmack|aromen|geschmacksnoten|noten|note|note di degustazione|gusto|フレーバー|味わい|テイスティングノート|風味|컵노트|컵 노트|향미|노트|플레이버|вкус|дескрипторы|ноты|профиль)$/i],
+    ['farm', /^(庄园|农场|处理站|处理厂|合作社|生产者|producer|farm|finca|estate|washing station|station|cooperative|productor|productora|hacienda|cooperativa|estacion de lavado|fazenda|produtor|sitio|producteur|domaine|ferme|produzent|erzeuger|kooperative|produttore|fattoria|農園|生産者|農場|ウォッシングステーション|농장|생산자|워싱 스테이션|ферма|плантация)$/i]];
+  // 烘焙日期这类键只用来占位，免得“Data de torra”里的“torra”被当成烘焙度（日期由 extract 处理）
+  LABELS.unshift(['date', /^(烘焙日期|烘焙日|生产日期|roast date|roasted on|roasted|date roasted|fecha de tueste|fecha de tostado|tostado el|data de torra|torrado em|date de torrefaction|torrefie le|rostdatum|geröstet am|gerostet am|data di tostatura|tostato il|焙煎日|焙煎日時|로스팅 날짜|로스팅일|배전일|дата обжарки)$/i]);
+  const CJK = /[぀-ヿ一-鿿가-힯]/;
   function labeled(text) {
     const o = {};
     for (const line of text.split('\n')) {
-      // 一行里有多个“键：值”时拆开（如“产区：耶加 品种：原生种”）
-      for (const seg of line.split(/\s+(?=[一-龥A-Za-z ]{1,14}[:：])/)) {
-        const m = seg.match(/^\s*([一-龥A-Za-z ]{1,16}?)\s*[:：]\s*(.+?)\s*$/); if (!m) continue;
-        const l = LABELS.find(([, re]) => re.test(m[1].trim())); if (l && !o[l[0]]) o[l[0]] = m[2];
+      // 一行里可能有多个“键：值”（“产区：耶加 品种：原生种”，增强识别还常把空格吃掉）。
+      // 对每个冒号，从前文里找能对上键名的最长结尾（“Notes de dégustation”整体是一个键，不是“dégustation”）
+      const keys = []; let from = 0;
+      for (const c of line.matchAll(/[:：]/g)) {
+        const pre = line.slice(from, c.index).replace(/\s+$/, '');
+        const starts = [0];
+        for (let i = 1; i < pre.length; i++) if (/[\s·|,，;；、.。]/.test(pre[i - 1]) || (CJK.test(pre[i]) && pre.length - i <= 8)) starts.push(i);
+        for (const s of starts) {
+          const key = V.deaccent(pre.slice(s).replace(/^[\s·|,，;；、.。]+/, '')).toLowerCase();
+          if (!key) continue;
+          const l = LABELS.find(([, re]) => re.test(key));
+          if (l) { keys.push({ t: l[0], ks: from + s, ke: c.index }); from = c.index + 1; break; }
+        }
       }
+      keys.forEach((k, i) => {
+        const v = line.slice(k.ke + 1, i + 1 < keys.length ? keys[i + 1].ks : line.length).replace(/^[\s:：]+|[\s·|,，;；、]+$/g, '');
+        if (v && !o[k.t]) o[k.t] = v;
+      });
     }
+    // 烘焙度的值是日期、数字的不算
+    if (o.roastLevel && /^\d/.test(o.roastLevel)) delete o.roastLevel;
     return o;
   }
-  // 地址、厂家、执行标准等行与产地无关，先去掉，避免“中国上海”被认成产区
-  const META = /地址|电话|制造商|生产商|生产企业|经销|委托|许可证|SC\d|执行标准|保质期|贮存|储存|配料|网址|www|http|邮编|客服|厂址|产品标准|食品生产/i;
-  const ROAST_RE = /极浅烘焙?|极浅焙|浅中烘焙?|中浅烘焙?|浅中焙|中浅焙|中深烘焙?|中深焙|浅度?烘焙?|浅焙|中度?烘焙|中烘|中焙|深度?烘焙|深烘|深焙|重焙|北欧烘焙|nordic roast|light[- ]medium|medium[- ]light|medium[- ]dark|light roast|medium roast|dark roast|full city\+?|city\+? roast|omni roast|filter roast|espresso roast/i;
+  // 地址、厂家、执行标准等行与产地无关，先去掉，避免“中国上海”“Hergestellt in Deutschland”被认成产区
+  const META = /地址|电话|制造商|生产商|生产企业|经销|委托|许可证|SC\d|执行标准|保质期|贮存|储存|配料|网址|www|http|邮编|客服|厂址|产品标准|食品生产|dirección|direccion|endereço|adresse|anschrift|indirizzo|tel[.:]|teléfono|hergestellt|importado|importé|importeur|importato|distribuido|distribué|vertrieb|住所|所在地|販売者|製造者|加工者|輸入者|주소|제조원|판매원|수입원|адрес|изготовитель|импортер/i;
+  // 烘焙度：认到的写法 → 中文；更具体的写法放前面。日文 8 级焙煎按通行的对应关系归并
+  const ROASTS = [
+    ['极浅烘焙', /极浅烘焙?|极浅焙|ライトロースト|extra light/i],
+    ['中浅烘焙', /浅中烘焙?|中浅烘焙?|浅中焙|中浅焙|light[- ]medium|medium[- ]light|シナモンロースト|中浅煎り|tueste medio[- ]claro|torra m[eé]dia[- ]clara/i],
+    ['中深烘焙', /中深烘焙?|中深焙|medium[- ]dark|full city\+?|フルシティ(?:ロースト)?|中深煎り|중강배전|tueste medio[- ]oscuro|torra m[eé]dia[- ]escura/i],
+    ['浅烘焙', /浅度?烘焙?|浅焙|北欧烘焙|nordic roast|light roast|filter roast|浅煎り|약배전|라이트 로스트|tueste claro|tueste ligero|tostado claro|torra clara|torr[eé]faction (?:claire|l[eé]g[eè]re)|helle röstung|röstgrad:?\s*hell|tostatura (?:chiara|leggera)|светл\S* обжарк/i],
+    ['中烘焙', /中度?烘焙|中烘|中焙|medium roast|city\+? roast|omni roast|ミディアムロースト|ハイロースト|シティロースト|中煎り|중배전|미디엄 로스트|시티 로스트|tueste medio|tostado medio|torra m[eé]dia|torr[eé]faction moyenne|mittlere röstung|röstgrad:?\s*mittel|tostatura media|средн\S* обжарк/i],
+    ['深烘焙', /深度?烘焙|深烘|深焙|重焙|dark roast|espresso roast|french roast|italian roast|フレンチロースト|イタリアンロースト|深煎り|강배전|다크 로스트|tueste oscuro|tostado oscuro|torra escura|torr[eé]faction fonc[eé]e|dunkle röstung|röstgrad:?\s*dunkel|tostatura scura|т[её]мн\S* обжарк/i],
+  ];
+  const roastOf = s => { for (const [zh, re] of ROASTS) { const m = String(s || '').match(re); if (m) return { zh, raw: m[0] }; } return null; };
+  // 风味词：各语言 → 中文。更具体的放前面（“黑巧克力”先于“巧克力”）
+  const FLAVORS = [
+    ['牛奶巧克力', 'milk chocolate|chocolate con leche|chocolate ao leite|chocolat au lait|milchschokolade|cioccolato al latte|ミルクチョコレート|밀크 ?초콜릿|молочн\\S* шоколад'],
+    ['黑巧克力', 'dark chocolate|chocolate negro|chocolate amargo|chocolat noir|zartbitter\\S*|dunkle schokolade|cioccolato fondente|ダークチョコレート|다크 ?초콜릿|т[её]мн\\S* шоколад'],
+    ['巧克力', 'chocolate|chocolat|schokolade|cioccolato|チョコレート|チョコ|초콜릿|шоколад'],
+    ['可可', 'cocoa|cacao|cacau|kakao|カカオ|코코아|카카오|какао'],
+    ['焦糖', 'caramel|caramelo|karamell|caramello|キャラメル|카라멜|캐러멜|карамел\\S*'],
+    ['太妃糖', 'toffee|トフィー|토피|тоффи'],
+    ['红糖', 'brown sugar|panela|azúcar moren[ao]|açúcar mascavo|cassonade|sucre roux|brauner zucker|zucchero di canna|ブラウンシュガー|黒糖|흑설탕'],
+    ['糖蜜', 'molasses|melaza|melaço|mélasse|melasse|melassa|モラセス|당밀|патока'],
+    ['枫糖', 'maple|jarabe de arce|érable|ahorn|メープル|메이플|клен'],
+    ['蜂蜜', 'honey|miel|honig|miele|ハチミツ|はちみつ|蜂蜜|꿀|м[её]д'],
+    ['榛子', 'hazelnut|avellana|avelã|noisette|haselnuss|nocciola|ヘーゼルナッツ|헤이즐넛|фундук'],
+    ['杏仁', 'almond|almendra|amêndoa|amande|mandel|mandorla|アーモンド|아몬드|миндал\\S*'],
+    ['坚果', 'nutty|nuts|frutos secos|nueces|castanhas|noix|nüsse|nussig|frutta secca|ナッツ|견과류?|너티|ореховый|орех\\S*'],
+    ['香草', 'vanilla|vainilla|baunilha|vanille|vaniglia|バニラ|바닐라|ванил\\S*'],
+    ['肉桂', 'cinnamon|canela|cannelle|zimt|cannella|シナモン|시나몬|корица'],
+    ['香料', 'spic(?:e|y|es)|especias|especiarias|épic(?:es|é)|gewürz\\S*|würzig|spezie|speziato|スパイス|스파이시|специи|пряный'],
+    ['茉莉', 'jasmine|jazmín|jasmim|jasmin|gelsomino|ジャスミン|재스민|자스민|жасмин'],
+    ['玫瑰', 'rose|rosa|ローズ|薔薇|장미|роза'],
+    ['接骨木花', 'elderflower|flor de saúco|sabugueiro|sureau|holunderblüte|sambuco|エルダーフラワー|엘더플라워|бузина'],
+    ['花香', 'floral|florales|fleuri|blumig|floreale|フローラル|플로럴|цветочн\\S*'],
+    ['佛手柑', 'bergamot|bergamota|bergamote|bergamotte|bergamotto|ベルガモット|베르가못|бергамот'],
+    ['青柠', 'lime|lima|citron vert|limette|ライム|라임|лайм'],
+    ['柠檬', 'lemon|limón|limão|citron|zitrone|limone|レモン|레몬|лимон'],
+    ['橘子', 'tangerine|mandarin|mandarina|tangerina|mandarine|mandarino|みかん|蜜柑|귤|мандарин'],
+    ['葡萄柚', 'grapefruit|pomelo|toranja|pamplemousse|pompelmo|グレープフルーツ|자몽|грейпфрут'],
+    ['橙', 'orange|naranja|laranja|arancia|オレンジ|오렌지|апельсин'],
+    ['柑橘', 'citrus|cítric[oa]s?|agrumes|zitrus|agrumi|シトラス|시트러스|цитрус\\S*'],
+    ['水蜜桃', 'peach|durazno|melocotón|pêssego|pêche|pfirsich|pesca|ピーチ|복숭아|персик'],
+    ['杏', 'apricot|albaricoque|damasco|abricot|aprikose|albicocca|アプリコット|살구|абрикос'],
+    ['核果', 'stone fruit|fruta de hueso|fruits à noyau|steinobst|ストーンフルーツ|스톤 ?프루트|косточков\\S*'],
+    ['李子', 'plum|ciruela|ameixa|prune|pflaume|prugna|プラム|자두|слива'],
+    ['樱桃', 'cherry|cereza|cereja|cerise|kirsche|ciliegia|チェリー|체리|вишня'],
+    ['草莓', 'strawberry|fresa|morango|fraise|erdbeere|fragola|ストロベリー|苺|딸기|клубника'],
+    ['覆盆子', 'raspberry|frambuesa|framboesa|framboise|himbeere|lampone|ラズベリー|라즈베리|малина'],
+    ['蓝莓', 'blueberry|arándano|mirtilo|myrtille|blaubeere|heidelbeere|mirtillo|ブルーベリー|블루베리|черника'],
+    ['黑莓', 'blackberry|mora|amora|mûre|brombeere|ブラックベリー|블랙베리|ежевика'],
+    ['黑醋栗', 'blackcurrant|black currant|cassis|grosella negra|johannisbeere|ribes nero|カシス|블랙커런트|смородина'],
+    ['红色莓果', 'red fruits?|red berr(?:y|ies)|frutos rojos|frutas vermelhas|fruits rouges|rote früchte|frutti rossi|レッドベリー|레드 ?베리|красные ягоды'],
+    ['葡萄', 'grape|uva|traube|ブドウ|葡萄|포도|виноград'],
+    ['青苹果', 'green apple|manzana verde|maçã verde|pomme verte|grüner apfel|mela verde|青リンゴ|グリーンアップル|청사과|зел[её]ное яблоко'],
+    ['苹果', 'apple|manzana|maçã|pomme|apfel|mela|リンゴ|アップル|사과|яблок\\S*'],
+    ['梨', 'pear|pera|poire|birne|洋梨|груша'],
+    ['菠萝', 'pineapple|piña|abacaxi|ananas|パイナップル|파인애플|ананас'],
+    ['芒果', 'mango|mangue|マンゴー|망고|манго'],
+    ['百香果', 'passion ?fruit|maracuyá|maracujá|fruit de la passion|maracuja|frutto della passione|パッションフルーツ|패션 ?프루트|маракуйя'],
+    ['荔枝', 'lychee|litchi|lichi|lichia|litschi|ライチ|리치|личи'],
+    ['热带水果', 'tropical fruits?|frutas tropicales|frutas tropicais|fruits tropicaux|tropische früchte|frutta tropicale|トロピカルフルーツ|열대 ?과일|тропическ\\S* фрукт\\S*'],
+    ['无花果', 'fig|higo|figo|figue|feige|fico|イチジク|무화과|инжир'],
+    ['椰子', 'coconut|coco|noix de coco|kokos|cocco|ココナッツ|코코넛|кокос'],
+    ['红茶', 'black tea|té negro|chá preto|thé noir|schwarztee|tè nero|紅茶|红茶|홍차|ч[её]рный чай'],
+    ['绿茶', 'green tea|té verde|chá verde|thé vert|grüner tee|tè verde|緑茶|绿茶|녹차|зел[её]ный чай'],
+    ['乌龙茶', 'oolong|ウーロン|우롱|улун'],
+    ['红酒', 'wine|winey|vino|vinho|vin|vineux|wein|vinoso|ワイン|와인|вин\\S*'],
+    ['烟草', 'tobacco|tabaco|tabac|tabak|tabacco|タバコ|담배|табак'],
+    ['木质', 'woody|madera|amadeirado|boisé|holzig|legnoso|ウッディ|우디|древесн\\S*'],
+    ['草本', 'herbal|herbáceo|herbacé|kräuter\\S*|erbaceo|ハーブ|허브|травян\\S*'],
+    ['薄荷', 'mint|menta|hortelã|menthe|minze|ミント|민트|мята'],
+    ['姜', 'ginger|jengibre|gengibre|gingembre|ingwer|zenzero|ジンジャー|생강|имбир\\S*'],
+    ['甘蔗', 'sugar ?cane|caña de azúcar|cana-de-açúcar|canne à sucre|zuckerrohr|サトウキビ|사탕수수|сахарн\\S* тростник'],
+    ['奶油', 'creamy|cremoso|crémeux|cremig|クリーミー|크리미|сливочн\\S*'],
+  ].map(([zh, alt]) => [zh, new RegExp('(?<![A-Za-zÀ-ɏЀ-ӿ])(?:' + alt + ')(?![A-Za-zÀ-ɏЀ-ӿ])', 'iu')]);   // 只在拉丁、西里尔字母旁要求词边界：日文、韩文不用空格分词
+  // 外文风味描述 → 中文风味词（按原文顺序）；中文描述原样保留
+  function flavorZh(s) {
+    if (!s || (/[一-鿿]{2}/.test(s) && !/[぀-ヿ가-힯]/.test(s))) return '';
+    let rest = s; const hits = [];
+    for (const [zh, re] of FLAVORS) { const m = rest.match(re); if (m) { hits.push([m.index, zh]); rest = rest.slice(0, m.index) + ' '.repeat(m[0].length) + rest.slice(m.index + m[0].length); } }
+    return hits.sort((a, b) => a[0] - b[0]).map(h => h[1]).join('、');
+  }
   let ONAMES = null;
   function bagGuess(text) {
     text = V.t2s(text);
@@ -487,6 +623,9 @@ window.PINE_COFFEE_INIT = api => {
     const vm = V.match(body, c.vr, { min: 6 }).filter(m => !ONAMES.has(V.normEn(m.hit) || V.normZh(m.hit)));
     // 处理法不做英文模糊匹配：“Dry Process”去掉通用词后只剩 PROCESS，会误配任何“Process:”
     const pm = V.match(body, c.pr, { min: 4, fuzzy: false });
+    // 文字里明确写了国家时，别的国家的同名小产区排后面（“Finca El Paraíso, Colombia”不是洪都拉斯的 El Paraíso 产区）
+    const named = new Set(om.filter(m => !m.item.region && m.item.x.id !== 'china').map(m => m.item.x.id));
+    if (om[0] && named.size && !named.has(om[0].item.x.id)) { const k = om.findIndex(m => named.has(m.item.x.id)); if (k > 0) om = [om[k], ...om.filter((_, i) => i !== k)]; }
     // 国家名得分常比小产区高：同一国家有小产区匹配时用小产区那条
     if (om[0] && !om[0].item.region) { const r = om.find(m => m.item.x.id === om[0].item.x.id && m.item.region); if (r) om = [r, ...om.filter(m => m !== r)]; }
     // 处理法可以叠加（如“厌氧 日晒”）；被更具体的名称包含的去掉（“厌氧”⊂“双重厌氧”，“蜜处理”被“红蜜”取代）
@@ -494,21 +633,28 @@ window.PINE_COFFEE_INIT = api => {
     procs = procs.filter(p => !procs.some(q => q !== p && (q.includes(p) || (p === '蜜处理' && /蜜$/.test(q)) || (p === '水洗' && q === '半水洗'))));
     const jarc = body.match(/(?<!\d)(741(?:10|12|58)|74140|74165)(?!\d)/g);
     const org = om[0] && om[0].item;
+    // 多个品种（如“SL28, SL34”）按在文字里出现的顺序列出，最多 3 个；被更具体的名称包含的去掉（“波旁”⊂“粉红波旁”）
+    const up = V.deaccent(body).toUpperCase(), pos = m => { const i = up.indexOf(V.deaccent(String(m.hit)).toUpperCase()); return i < 0 ? 1e9 : i; };
+    let vars = uniq(vm.slice(0, 4).sort((a, b) => pos(a) - pos(b)).map(m => m.item.zh.split('/')[0]));
+    vars = vars.filter(v => !vars.some(w => w !== v && w.includes(v))).slice(0, 3);
     const g = {
       origin: org ? org.x.zh : '', region: org ? org.region : '',
-      // 多个品种（如“SL28, SL34”）按在文字里出现的顺序列出，最多 3 个
-      variety: vm.length ? uniq(vm.slice(0, 3).sort((a, b) => body.toUpperCase().indexOf(String(a.hit).toUpperCase()) - body.toUpperCase().indexOf(String(b.hit).toUpperCase())).map(m => m.item.zh.split('/')[0])).join(' ') : jarc ? uniq(jarc).join(' ') : (lb.variety || ''),
+      variety: vars.length ? vars.join(' ') : jarc ? uniq(jarc).join(' ') : (lb.variety || ''),
       process: procs.slice(0, 3).join(' ') || lb.process || '',
       roast: ex.date || '', weight: ex.weight || null, altitude: ex.altitude || lb.altitude || '',
     };
-    const lvl = (lb.roastLevel && lb.roastLevel.match(/[^\s,，;；]{1,12}/)) || body.match(ROAST_RE); if (lvl) g.roastLevel = lvl[0];
+    // 烘焙度统一成中文；原文不是中文时括号里附上原文
+    const rl = roastOf(lb.roastLevel) || roastOf(body);
+    if (rl) g.roastLevel = rl.zh + (/[一-鿿]/.test(rl.raw) && !/[぀-ヿ]/.test(rl.raw) ? '' : `（${rl.raw}）`);
+    else if (lb.roastLevel) g.roastLevel = lb.roastLevel.slice(0, 20);
     if (!g.origin && lb.origin) g.origin = lb.origin;
-    if (flavor) g.notes = '风味：' + flavor;
-    let farm = lb.farm || ((body.match(/[一-龥A-Za-z]{2,16}(?:庄园|农场|处理站|处理厂|合作社)/) || body.match(/(?:Finca|Hacienda|Fazenda|Sitio|Estate)\s+[A-Z][\w'’\- ]{2,24}|[A-Z][\w'’\-]{2,20}(?:\s[A-Z][\w'’\-]{2,20})?\s(?:Estate|Farm|Washing Station|Cooperative)/) || [])[0]) || '';
+    // 外文风味翻成中文风味词，后面附原文
+    if (flavor) { const zh = flavorZh(flavor); g.notes = '风味：' + (zh ? `${zh}（原文：${flavor}）` : flavor); }
+    let farm = lb.farm || ((body.match(/[一-龥A-Za-zァ-ヶー]{2,16}(?:庄园|农场|处理站|处理厂|合作社|農園|農場)|[가-힣A-Za-z ]{2,16}농장/) || body.match(/(?:Finca|Hacienda|Fazenda|S[ií]tio|Estate|Domaine)\s+\p{Lu}[\p{L}\d'’\- ]{2,24}|\p{Lu}[\p{L}'’\-]{2,20}(?:\s\p{Lu}[\p{L}'’\-]{2,20})?\s(?:Estate|Farm|Washing Station|Cooperative)/u) || [])[0]) || '';
     // OCR 常把“巴拿马 波奎特 翡翠庄园”连成一串：去掉已认出的国家、产区名
     if (org) [org.x.zh, org.region, ...(ORIGIN_ALIAS[org.x.id] || []), ...(REGION_ALIAS[org.region] || [])].filter(Boolean).forEach(n => { farm = farm.split(n).join(''); });
     if (farm.trim().length >= 2) g.farm = farm.trim();
-    if (/拼配|blend/i.test(body)) g.blend = true;
+    if (/拼配|blend|mezcla|assemblage|mischung|miscela|ブレンド|블렌드|смесь/i.test(body)) g.blend = true;
     const grade = body.match(/\b(G[1-5]|AA|AB|PB|SHB|SHG|EP|Supremo|Excelso)\b/);
     g.name = [g.origin, g.region, g.farm, g.variety, grade && grade[1], g.process].filter(Boolean).join(' ') + (g.blend ? ' 拼配' : '');
     return { g, om, vm, pm };
