@@ -419,30 +419,98 @@ window.PINE_COFFEE_INIT = api => {
 
   // ---------------------------------------------------------------- 识图：豆袋 / 咖啡知识
   const V = window.PineVision;
-  const PROC_WORDS = [['水洗', 'washed', 'lavado'], ['日晒', 'natural', 'dry process', '自然处理'], ['蜜处理', 'honey', 'pulped natural'], ['厌氧', 'anaerobic'], ['湿刨', 'wet hulled', 'giling basah'], ['二氧化碳浸渍', 'carbonic maceration'], ['酒桶', 'barrel'], ['红蜜', 'red honey'], ['黑蜜', 'black honey'], ['黄蜜', 'yellow honey'], ['白蜜', 'white honey']];
+  // 处理法：第一个词是显示用的名称，后面是豆袋上常见的写法
+  const PROC_WORDS = [['水洗', 'washed', 'lavado', '全水洗', 'fully washed', 'wet process'], ['半水洗', 'semi-washed', 'semi washed'],
+    ['日晒', 'natural process', 'naturally processed', 'natural', 'dry process', '自然处理', '干燥处理'], ['蜜处理', 'honey process', 'honey processed', 'pulped natural'],
+    ['红蜜', 'red honey'], ['黑蜜', 'black honey'], ['黄蜜', 'yellow honey'], ['白蜜', 'white honey'],
+    ['厌氧', 'anaerobic', '厌氧发酵'], ['双重厌氧', 'double anaerobic'], ['湿刨', 'wet hulled', 'wet-hulled', 'giling basah'],
+    ['二氧化碳浸渍', 'carbonic maceration'], ['酒桶', 'barrel aged', 'barrel'], ['红酒处理', 'wine process'], ['乳酸发酵', 'lactic'], ['酵母发酵', 'yeast'],
+    ['热冲击', 'thermal shock'], ['低温发酵', 'cold fermentation'], ['双重发酵', 'double fermentation'], ['共发酵', 'co-ferment', 'co-fermented', 'infused'],
+    ['季风处理', 'monsooned'], ['低因', 'decaf', '低咖啡因', '脱因', '去咖啡因', 'swiss water', '瑞士水']];
+  // 中文常见异译（含台港译名）；只收能确认对应关系的
+  const ORIGIN_ALIAS = { ethiopia: ['埃塞', '衣索比亚', '依索比亚'], kenya: ['肯亚'], rwanda: ['卢安达'], burundi: ['蒲隆地'], tanzania: ['坦尚尼亚'],
+    guatemala: ['瓜地马拉'], honduras: ['宏都拉斯'], 'costa-rica': ['哥斯大黎加'], indonesia: ['印尼', '苏门答腊', 'Sumatra'], china: ['云南', 'Yunnan'], 'dominican-republic': ['多明尼加'] };
+  const REGION_ALIAS = { '耶加雪菲': ['耶加雪啡', '耶加切夫', '耶加', 'Yirgachefe', 'Yirga Cheffe'], '西达摩': ['西达马', 'Sidamo'], '古吉': ['罕贝拉', 'Hambela'],
+    '金玛': ['吉玛'], '涅里': ['尼耶利'], '乌伊拉': ['薇拉'], '纳里尼奥': ['娜玲珑'], '薇薇特南果': ['韦韦特南戈'], '塔拉珠': ['塔拉苏'], '波奎特': ['波魁特'],
+    '迦佑': ['加约'], '蓝山法定产区': ['蓝山'], '科纳': ['可娜'], '塞拉多': ['喜拉朵'] };
+  const VARIETY_ALIAS = { '瑰夏': ['艺伎', '艺妓', '给夏'], '原生种/传家种': ['原生品种', '埃塞原生种', 'Heirloom'], '铁皮卡': ['帝比卡', '铁比卡'], '波旁': ['波本'],
+    Catuai: ['卡杜艾', '卡图艾'], Pacamara: ['帕卡马拉'], Maragogype: ['象豆'], Pacas: ['帕卡斯'], Sidra: ['希爪', '西德拉'], Castillo: ['卡斯蒂略'], '劳瑞纳': ['尖身波旁'], 'Mundo Novo': ['新世界'] };
+  // 拆分“A / B”“A（B）”“A、B”这类写法为多个名称；“北部”“中部”这种太泛的地名不单独用
+  const splitNames = (...ns) => ns.flatMap(n => String(n || '').split(/\s*[\/、,，;；（）()]\s*/)).map(s => s.trim()).filter(n => n.length >= 2 && !/^(东|南|西|北|中)(部|方)?(省|高地)?$|^Central$/.test(n));
   let COFCAND = null;
   function coffeeCandidates() {
     if (COFCAND) return COFCAND;
     const o = [], vr = [], pr = [], all = [];
-    (BE.origins || []).forEach(x => { o.push({ names: [x.zh, x.en], item: { t: 'origin', x, region: '' } }); (x.regions || []).forEach(r => o.push({ names: [r.zh, r.en].filter(n => n && n.length >= 2), item: { t: 'origin', x, region: r.zh } })); });
-    (BE.varieties || []).forEach(x => vr.push({ names: [x.zh, ...String(x.en || '').split(/[\/,，]/).map(s => s.trim())].filter(n => n && n.length >= 2), item: x }));
-    (BE.processes || []).forEach(x => pr.push({ names: [x.zh, x.en].filter(Boolean), item: x.zh }));
+    (BE.origins || []).forEach(x => {
+      o.push({ names: [x.zh, x.en, ...(ORIGIN_ALIAS[x.id] || [])], item: { t: 'origin', x, region: '' } });
+      (x.regions || []).forEach(r => o.push({ names: splitNames(r.zh, r.en, ...(REGION_ALIAS[r.zh] || [])), item: { t: 'origin', x, region: r.zh } }));
+    });
+    (BE.varieties || []).forEach(x => vr.push({ names: splitNames(x.zh, x.en, ...(VARIETY_ALIAS[x.zh] || [])), item: x }));
+    (BE.processes || []).forEach(x => { const ns = splitNames(x.zh, x.en); if (ns.length) pr.push({ names: ns, item: ns[0] }); });
     PROC_WORDS.forEach(w => pr.push({ names: w, item: w[0] }));
     METHODS.forEach(m => all.push({ names: [m.zh, m.en].filter(n => n && n.length >= 2), item: ['冲煮', m.zh, '#/c/brew/' + m.id] }));
     DRINKS.forEach(d => all.push({ names: [d.zh, d.en].filter(n => n && n.length >= 2), item: ['饮品', d.zh, '#/c/d/' + d.id] }));
     (C.glossary || []).forEach(g => all.push({ names: [g.zh, g.en].filter(n => n && n.length >= 2), item: ['术语', `${g.zh}：${g.def}`, '#/c/glossary?q=' + encodeURIComponent(g.zh)] }));
     return (COFCAND = { o, vr, pr, all });
   }
+  // 豆袋上“键：值”写法的字段
+  const LABELS = [['origin', /^(产区|产地|产国|国家|原产地|地区|小产区|origin|region|country)$/i], ['variety', /^(品种|豆种|树种|variety|varietal|cultivar)$/i],
+    ['process', /^(处理法|处理方式|处理|加工方式|process|processing)$/i], ['altitude', /^(海拔|种植海拔|altitude|elevation)$/i], ['roastLevel', /^(烘焙度|烘焙程度|焙度|roast|roast level)$/i],
+    ['flavor', /^(风味|风味描述|风味特征|杯测风味|杯测|口感|flavou?r|flavou?r notes|tasting notes|notes|cup notes)$/i], ['farm', /^(庄园|农场|处理站|处理厂|合作社|生产者|生产商|producer|farm|finca|estate|washing station|station|cooperative)$/i]];
+  function labeled(text) {
+    const o = {};
+    for (const line of text.split('\n')) {
+      // 一行里有多个“键：值”时拆开（如“产区：耶加 品种：原生种”）
+      for (const seg of line.split(/\s+(?=[一-龥A-Za-z ]{1,14}[:：])/)) {
+        const m = seg.match(/^\s*([一-龥A-Za-z ]{1,16}?)\s*[:：]\s*(.+?)\s*$/); if (!m) continue;
+        const l = LABELS.find(([, re]) => re.test(m[1].trim())); if (l && !o[l[0]]) o[l[0]] = m[2];
+      }
+    }
+    return o;
+  }
+  // 地址、厂家、执行标准等行与产地无关，先去掉，避免“中国上海”被认成产区
+  const META = /地址|电话|制造商|生产商|生产企业|经销|委托|许可证|SC\d|执行标准|保质期|贮存|储存|配料|网址|www|http|邮编|客服|厂址|产品标准|食品生产/i;
+  const ROAST_RE = /极浅烘焙?|极浅焙|浅中烘焙?|中浅烘焙?|浅中焙|中浅焙|中深烘焙?|中深焙|浅度?烘焙?|浅焙|中度?烘焙|中烘|中焙|深度?烘焙|深烘|深焙|重焙|北欧烘焙|nordic roast|light[- ]medium|medium[- ]light|medium[- ]dark|light roast|medium roast|dark roast|full city\+?|city\+? roast|omni roast|filter roast|espresso roast/i;
+  let ONAMES = null;
   function bagGuess(text) {
-    const c = coffeeCandidates(), ex = V.extract(text);
-    const om = V.match(text, c.o, { min: 6 }), vm = V.match(text, c.vr, { min: 6 }), pm = V.match(text, c.pr, { min: 4 });
+    text = V.t2s(text);
+    const c = coffeeCandidates(), ex = V.extract(text), lb = labeled(text);
+    const clean = text.split('\n').filter(l => !META.test(l)).join('\n');
+    // 风味行先拿出来：里面的“honey”“natural”等词不能算处理法
+    const flavor = lb.flavor || '';
+    const body = flavor ? clean.replace(flavor, ' ') : clean;
+    let om = V.match(body, c.o, { min: 6 });
+    // “中国”常出现在厂家地址或“中国烘焙”里：有别的产区时排到后面
+    if (om.length > 1 && om[0].item.x.id === 'china' && !om[0].item.region) om = om.slice(1).concat(om[0]);
+    if (!ONAMES) { ONAMES = new Set(); c.o.forEach(x => x.names.forEach(n => ONAMES.add(V.normEn(n) || V.normZh(n)))); }
+    // 有的品种与产地同名（Colombia、Lempira、Blue Mountain……），名字只是产地时不算品种
+    const vm = V.match(body, c.vr, { min: 6 }).filter(m => !ONAMES.has(V.normEn(m.hit) || V.normZh(m.hit)));
+    // 处理法不做英文模糊匹配：“Dry Process”去掉通用词后只剩 PROCESS，会误配任何“Process:”
+    const pm = V.match(body, c.pr, { min: 4, fuzzy: false });
+    // 国家名得分常比小产区高：同一国家有小产区匹配时用小产区那条
+    if (om[0] && !om[0].item.region) { const r = om.find(m => m.item.x.id === om[0].item.x.id && m.item.region); if (r) om = [r, ...om.filter(m => m !== r)]; }
+    // 处理法可以叠加（如“厌氧 日晒”）；被更具体的名称包含的去掉（“厌氧”⊂“双重厌氧”，“蜜处理”被“红蜜”取代）
+    let procs = uniq(pm.map(m => m.item));
+    procs = procs.filter(p => !procs.some(q => q !== p && (q.includes(p) || (p === '蜜处理' && /蜜$/.test(q)) || (p === '水洗' && q === '半水洗'))));
+    const jarc = body.match(/(?<!\d)(741(?:10|12|58)|74140|74165)(?!\d)/g);
     const org = om[0] && om[0].item;
     const g = {
-      origin: org ? org.x.zh : '', region: org ? org.region : '', variety: vm[0] ? vm[0].item.zh : '', process: pm[0] ? pm[0].item : '',
-      roast: ex.date || '', weight: ex.weight || null, altitude: ex.altitude || '',
+      origin: org ? org.x.zh : '', region: org ? org.region : '',
+      // 多个品种（如“SL28, SL34”）按在文字里出现的顺序列出，最多 3 个
+      variety: vm.length ? uniq(vm.slice(0, 3).sort((a, b) => body.toUpperCase().indexOf(String(a.hit).toUpperCase()) - body.toUpperCase().indexOf(String(b.hit).toUpperCase())).map(m => m.item.zh.split('/')[0])).join(' ') : jarc ? uniq(jarc).join(' ') : (lb.variety || ''),
+      process: procs.slice(0, 3).join(' ') || lb.process || '',
+      roast: ex.date || '', weight: ex.weight || null, altitude: ex.altitude || lb.altitude || '',
     };
-    const lvl = text.match(/浅烘|中浅烘|中烘|中深烘|深烘|light roast|medium roast|dark roast/i); if (lvl) g.roastLevel = lvl[0];
-    g.name = [g.origin, g.region, g.variety, g.process].filter(Boolean).join(' ');
+    const lvl = (lb.roastLevel && lb.roastLevel.match(/[^\s,，;；]{1,12}/)) || body.match(ROAST_RE); if (lvl) g.roastLevel = lvl[0];
+    if (!g.origin && lb.origin) g.origin = lb.origin;
+    if (flavor) g.notes = '风味：' + flavor;
+    let farm = lb.farm || ((body.match(/[一-龥A-Za-z]{2,16}(?:庄园|农场|处理站|处理厂|合作社)/) || body.match(/(?:Finca|Hacienda|Fazenda|Sitio|Estate)\s+[A-Z][\w'’\- ]{2,24}|[A-Z][\w'’\-]{2,20}(?:\s[A-Z][\w'’\-]{2,20})?\s(?:Estate|Farm|Washing Station|Cooperative)/) || [])[0]) || '';
+    // OCR 常把“巴拿马 波奎特 翡翠庄园”连成一串：去掉已认出的国家、产区名
+    if (org) [org.x.zh, org.region, ...(ORIGIN_ALIAS[org.x.id] || []), ...(REGION_ALIAS[org.region] || [])].filter(Boolean).forEach(n => { farm = farm.split(n).join(''); });
+    if (farm.trim().length >= 2) g.farm = farm.trim();
+    if (/拼配|blend/i.test(body)) g.blend = true;
+    const grade = body.match(/\b(G[1-5]|AA|AB|PB|SHB|SHG|EP|Supremo|Excelso)\b/);
+    g.name = [g.origin, g.region, g.farm, g.variety, grade && grade[1], g.process].filter(Boolean).join(' ') + (g.blend ? ' 拼配' : '');
     return { g, om, vm, pm };
   }
   let LAST_GUESS = null;
@@ -453,9 +521,9 @@ window.PINE_COFFEE_INIT = api => {
         const { g, om } = bagGuess(text); LAST_GUESS = g;
         const row = (l, v) => v ? `<dt>${l}</dt><dd>${esc(String(v))}</dd>` : '';
         const any = Object.entries(g).some(([k, v]) => v && k !== 'name');
-        return (any ? `<div class="card" style="margin:0 0 10px"><h3>识别结果</h3><dl class="kv">${row('产区', g.origin)}${row('小产区', g.region)}${row('品种', g.variety)}${row('处理法', g.process)}${row('烘焙度', g.roastLevel)}${row('烘焙日期', g.roast)}${row('重量', g.weight && g.weight + ' g')}${row('海拔', g.altitude)}</dl>
+        return (any ? `<div class="card" style="margin:0 0 10px"><h3>识别结果</h3><dl class="kv">${row('产区', g.origin)}${row('小产区', g.region)}${row('庄园/处理站', g.farm)}${row('品种', g.variety)}${row('处理法', g.process)}${row('烘焙度', g.roastLevel)}${row('烘焙日期', g.roast)}${row('重量', g.weight && g.weight + ' g')}${row('海拔', g.altitude)}${row('风味', g.notes && g.notes.replace(/^风味：/, ''))}</dl>
           <button class="btn primary block" data-act="c-beanfromscan" style="margin-top:10px">${ic('plus')}用这些信息添加豆子</button></div>` : '')
-          + (om.filter(m => m.item.x.id !== (om[0] && om[0].item.x.id)).length ? `<p class="faint small">也可能是：${uniq(om.filter(m => m.item.x.id !== om[0].item.x.id).map(m => m.item)).slice(0, 4).map(m => `<a href="#/c/origin/${m.item.x.id}">${esc(m.item.x.zh)}${m.item.region ? ' ' + esc(m.item.region) : ''}</a>`).join('、')}</p>` : '')
+          + (om.filter(m => m.item.x.id !== (om[0] && om[0].item.x.id)).length ? `<p class="faint small">也可能是：${uniq(om.filter(m => m.item.x.id !== om[0].item.x.id).map(m => m.item)).slice(0, 4).map(it => `<a href="#/c/origin/${it.x.id}">${esc(it.x.zh)}${it.region ? ' ' + esc(it.region) : ''}</a>`).join('、')}</p>` : '')
           + (!any ? `<button class="btn block" data-act="c-beanfromscan">仍然用这张照片手动添加</button>` : '');
       },
       onBarcode: code => { const b = S.beans.find(x => x.barcode === code); if (b) { closeSheet(); setTimeout(() => beanSheet(b.id), 230); } else { closeSheet(); setTimeout(() => beanSheet(null, { barcode: code, _file: api.scanFile() }), 230); } },
@@ -734,7 +802,7 @@ window.PINE_COFFEE_INIT = api => {
       <a href="#/c/suppliers">${ic('cart')}<span class="grow">供应商通讯录</span><span>${S.suppliers.length}</span></a></div>
     <div class="card menu"><a href="#/c/tool/caffeine">${ic('heart')}<span class="grow">咖啡因记录</span></a><a href="#/c/tool/cost">${ic('calc')}<span class="grow">单杯成本</span></a></div>
     <div class="card menu"><a href="#/home">${ic('swapmode')}<span class="grow">切换到 Cocktail 调酒</span></a><a href="#/">${ic('home')}<span class="grow">回到启动选择页</span></a>
-      <a href="#/me">${ic('gear')}<span class="grow">外观、备份与安装</span><span>与调酒板块共用</span></a></div>
+      <a href="#/me">${ic('gear')}<span class="grow">外观、识图引擎、备份与安装</span><span>与调酒板块共用</span></a></div>
     <p class="faint" style="text-align:center">咖啡资料来自你的知识库（${(C.articles || []).length} 篇专题），每个数字可在“参考来源”中查到出处。<br>记录只保存在这台设备上，可在“备份”中导出。</p>`, 'c-me');
   route(/^\/c\/favs$/, () => topbar('收藏的饮品') + (S.favs.length ? `<div class="list">${S.favs.map(id => DRINKS.find(d => d.id === id)).filter(Boolean).map(d => `<a class="rc" href="#/c/d/${d.id}"><div class="sw" style="background:${grad(drinkColor(d))}"></div><div class="grow"><div class="t"><b>${esc(d.zh)}</b><i>${esc(d.en || '')}</i></div></div></a>`).join('')}</div>` : '<div class="empty">还没有收藏</div>'), 'c-me');
 

@@ -1179,16 +1179,21 @@
         if (!code) { msg('没有识别到条码：靠近一点、对准条码、保持光线充足再试'); return; }
         msg('条码：' + code); o.onBarcode(code, f, s); return;
       }
-      try {
-        const r = await V.ocr(f, { onProgress: (p, t) => { const bar = $('#scBar', s); bar && (bar.style.width = Math.max(3, p * 100) + '%'); msg(t + (p ? ` ${Math.round(p * 100)}%` : '')); } });
-        body.innerHTML = `<img class="sc-prev" src="${prev}" alt=""><label class="small faint" style="display:block;margin-top:10px">识别到的文字（不准时可以直接修改，再点“重新匹配”）<textarea class="note" id="scText">${esc(r.text)}</textarea></label>
-          <button class="btn sm" id="scRe">重新匹配</button><div id="scRes" style="margin-top:12px"></div>`;
-        const run = () => { $('#scRes', s).innerHTML = o.onText($('#scText', s).value, f, s) || '<p class="faint">没有匹配到。可以修改上面的文字后重试，或手动搜索。</p>'; };
-        $('#scRe', s).onclick = run; run();
-      } catch (err) {
-        console.error(err);
-        msg('识别引擎加载失败。第一次使用需要联网下载（约 10MB），之后可离线使用。');
-      }
+      const recog = async eng => {
+        try {
+          const r = await V.ocr(f, { engine: eng, onProgress: (p, t) => { const bar = $('#scBar', s); bar && (bar.style.width = Math.max(3, p * 100) + '%'); msg(t + (p ? ` ${Math.round(p * 100)}%` : '')); } });
+          const other = r.engine === 'paddle' ? 'tess' : 'paddle';
+          body.innerHTML = `<img class="sc-prev" src="${prev}" alt=""><label class="small faint" style="display:block;margin-top:10px">识别到的文字（${r.engine === 'paddle' ? '中文增强识别' : '轻量识别'}；不准时可以直接修改，再点“重新匹配”）<textarea class="note" id="scText">${esc(r.text)}</textarea></label>
+            <div class="row wrap"><button class="btn sm" id="scRe">重新匹配</button><button class="btn sm" id="scOther">改用${other === 'paddle' ? '中文增强识别' : '轻量识别'}再认一次</button></div><div id="scRes" style="margin-top:12px"></div>`;
+          const run = () => { $('#scRes', s).innerHTML = (r.text ? o.onText($('#scText', s).value, f, s) : '') || `<p class="faint">${r.text ? '没有匹配到。' : '没有认出文字。'}可以修改上面的文字后重试，或靠近一点、让文字横平竖直、光线充足再拍。</p>`; };
+          $('#scRe', s).onclick = run; run();
+          $('#scOther', s).onclick = () => { body.innerHTML = `<img class="sc-prev" src="${prev}" alt=""><div class="meter" style="margin:10px 0 4px"><i id="scBar" style="width:3%"></i></div><p class="faint small" id="scMsg">准备中…</p>`; recog(other); };
+        } catch (err) {
+          console.error(err);
+          msg('识别引擎加载失败。第一次使用需要联网下载，之后可离线使用。');
+        }
+      };
+      recog();
     });
     return s;
   }
@@ -1206,8 +1211,11 @@
     const c = cocktailCandidates(), ex = V.extract(text);
     const rc = V.match(text, c.recs, { min: 6, fuzzy: false }).slice(0, 30);
     // 酒单上的酒名（如 Espresso Martini）先从文字里去掉，避免被误认成品牌或材料
-    let rest = text;
-    rc.forEach(m => { const r = BY[m.item]; [r.zh, r.en].filter(Boolean).forEach(n => { rest = rest.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), ' '); }); if (m.hit) rest = rest.replace(new RegExp(m.hit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), ' '); });
+    // 酒单一行一款：含已认出酒名的整行去掉（增强识别常把空格吃掉，如“EspressoMartini意式咖啡马天尼78”，按词替换去不干净）
+    const keys = rc.flatMap(m => { const r = BY[m.item]; return [r.zh, r.en, m.hit].filter(Boolean).map(n => /[一-鿿]/.test(n) ? 'Z' + V.normZh(n) : 'E' + V.normEn(n)); }).filter(k => k.length > 3);
+    // 只认出一款时多半是酒标（如 Martini 品牌），只去掉酒名本身，不删整行
+    let rest = rc.length >= 2 ? text.split('\n').filter(l => { const z = V.normZh(l), e = V.normEn(l); return !keys.some(k => k[0] === 'Z' ? z.includes(k.slice(1)) : e.includes(k.slice(1))); }).join('\n') : text;
+    if (rc.length < 2) rc.forEach(m => { const r = BY[m.item]; [r.zh, r.en, m.hit].filter(Boolean).forEach(n => { rest = rest.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*'), 'ig'), ' '); }); });
     const taken = new Set();
     const br = V.match(rest, c.brands, { min: 6, taken }).slice(0, 6);
     const ig = V.match(rest, c.ings, { min: 6, taken }).filter(m => !br.some(b => (SPI[b.item.s].brands[b.item.k].ingId) === m.item)).slice(0, 6);
@@ -1308,6 +1316,7 @@
   // ================================================================= 我的
   route(/^\/me$/, () => {
     const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+    after(async () => { if (V && await V.engine.ready('paddle')) { const b = $('#ocrDl'); if (b) { b.textContent = '中文增强识别已下载，可离线使用'; b.disabled = true; } } });
     return topbar('我的', false) + `<div class="card menu">
       <a href="#/cellar">${ic('bottle')}<span class="grow">我的酒库</span><span>${store.bottles.length}</span></a>
       <a href="#/list/favs">${ic('heart')}<span class="grow">我的收藏</span><span>${store.favs.length}</span></a>
@@ -1325,7 +1334,10 @@
         <div class="row" style="justify-content:space-between;padding:6px 0"><span>外观</span><div class="seg">${[['auto', '跟随系统'], ['dark', '深色'], ['light', '浅色']].map(([k, v]) => `<button class="${store.set.theme === k ? 'on' : ''}" data-act="theme" data-v="${k}">${v}</button>`).join('')}</div></div>
         <div class="row" style="justify-content:space-between;padding:6px 0"><span>默认单位</span><div class="seg"><button class="${store.set.unit === 'ml' ? 'on' : ''}" data-act="unit" data-u="ml">ml</button><button class="${store.set.unit === 'oz' ? 'on' : ''}" data-act="unit" data-u="oz">oz</button></div></div>
         <label class="row" style="justify-content:space-between;padding:6px 0"><span>显示原配方品牌</span><input type="checkbox" data-set="brands" ${store.set.brands ? 'checked' : ''}></label>
-        <div class="row" style="justify-content:space-between;padding:6px 0"><span>吧台替代宽容度</span><div class="seg">${Object.entries(TOL_L).map(([k, v]) => `<button class="${store.set.tol === k ? 'on' : ''}" data-act="tol" data-v="${k}">${v}</button>`).join('')}</div></div></div>
+        <div class="row" style="justify-content:space-between;padding:6px 0"><span>吧台替代宽容度</span><div class="seg">${Object.entries(TOL_L).map(([k, v]) => `<button class="${store.set.tol === k ? 'on' : ''}" data-act="tol" data-v="${k}">${v}</button>`).join('')}</div></div>
+        ${V ? `<div class="row" style="justify-content:space-between;padding:6px 0"><span>识图引擎</span><div class="seg">${[['paddle', '中文增强'], ['tess', '轻量']].map(([k, v]) => `<button class="${V.engine.get() === k ? 'on' : ''}" data-act="ocreng" data-v="${k}">${v}</button>`).join('')}</div></div>
+        <p class="faint small" style="margin:0">中文增强（PaddleOCR）认中文豆袋、酒标准得多，首次需下载约 31MB；轻量（Tesseract）约 9MB，中文小字较弱。都在本机识别，照片不上传。</p>
+        <button class="btn sm" data-act="ocrdl" id="ocrDl" style="margin-top:8px">${ic('download')}现在下载中文增强识别，之后离线可用</button>` : ''}</div>
       <div class="card menu">
         <a href="#/c">${ic('swapmode')}<span class="grow">切换到 Coffee 咖啡</span></a>
         <a href="#/">${ic('home')}<span class="grow">回到启动选择页</span></a>
@@ -1515,6 +1527,12 @@
     theme: el => { store.set.theme = el.dataset.v; save(); applyTheme(); render(); },
     'buy-sel': el => { const id = el.dataset.id; BUYSEL.has(id) ? BUYSEL.delete(id) : BUYSEL.add(id); el.classList.toggle('sel', BUYSEL.has(id)); el.textContent = BUYSEL.has(id) ? '✓' : el.dataset.n || '+'; $('#buyCombo').textContent = comboText(LAST_NEAR); },
     tol: el => { store.set.tol = el.dataset.v; save(); render(); },
+    ocreng: el => { V.engine.set(el.dataset.v); render(); },
+    ocrdl: async el => {
+      if (el.disabled) return; el.disabled = true;
+      try { await V.prefetch((p, t) => { el.textContent = `${t.replace(/（.*）/, '')} ${Math.round(p * 100)}%`; }); el.textContent = '中文增强识别已就绪，可离线使用'; toast('下载完成'); }
+      catch (e) { console.error(e); el.disabled = false; el.textContent = '下载失败，点此重试（需要联网）'; }
+    },
     try: el => { const id = el.dataset.id, v = el.dataset.v; if (store.tried[id] === v) delete store.tried[id]; else store.tried[id] = v; save(); render(); },
     stepmode: () => { const id = location.hash.split('/r/')[1]; BY[decodeURIComponent(id)] && stepMode(BY[decodeURIComponent(id)]); },
     lab: el => { closeSheet(); go(`#/lab?from=${encodeURIComponent(el.dataset.id)}${el.dataset.edit ? '&edit=1' : ''}`); },

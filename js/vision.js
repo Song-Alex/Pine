@@ -73,9 +73,112 @@ window.PineVision = (() => {
   const script = src => loaded[src] || (loaded[src] = new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => { delete loaded[src]; no(new Error('加载失败：' + src)); }; document.head.appendChild(s); }));
   const base = () => new URL('vendor/', document.baseURI).href;
 
+  // ---------------------------------------------------------------- 识别引擎选择
+  // paddle：PaddleOCR PP-OCRv5（中文增强，首次下载约 33MB）；tess：tesseract.js（轻量，约 9MB）
+  const PREF = 'pine.ocr';
+  const engine = {
+    get() { try { return localStorage.getItem(PREF) || 'paddle'; } catch (e) { return 'paddle'; } },
+    set(v) { try { localStorage.setItem(PREF, v); } catch (e) { } },
+    // 模型是否已下载到本机（缓存里有 rec.onnx 就算已下载）
+    async ready(name = 'paddle') {
+      if (!('caches' in window)) return false;
+      const f = name === 'paddle' ? 'paddle/rec.onnx' : 'tesseract/lang/chi_sim.traineddata.gz';
+      try { return !!(await caches.match(base() + f, { ignoreSearch: true })); } catch (e) { return false; }
+    },
+  };
+  async function ocr(file, o = {}) {
+    const name = o.engine || engine.get();
+    if (name === 'paddle') {
+      try { return await paddleOcr(file, o); }
+      catch (e) {
+        console.error(e);
+        o.onProgress && o.onProgress(0, '增强识别不可用，改用轻量识别');
+      }
+    }
+    return tessOcr(file, o);
+  }
+
+  // ---------------------------------------------------------------- OCR（PaddleOCR PP-OCRv5，自托管）
+  // 库：paddleocr（MIT）+ onnxruntime-web（MIT）；模型：PaddleOCR 官方 PP-OCRv5 mobile（Apache-2.0）
+  const PADDLE_SIZES = { 'det.onnx': 4826518, 'rec.onnx': 16560873, 'ort-wasm-simd-threaded.wasm': 11210254 };
+  // 带进度的下载
+  async function fetchBuf(url, total, onBytes) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('下载失败：' + url);
+    const len = +res.headers.get('content-length') || total;
+    if (!res.body || !onBytes) return res.arrayBuffer();
+    const rd = res.body.getReader(), parts = []; let got = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; onBytes(Math.min(got, len)); }
+    const out = new Uint8Array(got); let p = 0; for (const c of parts) { out.set(c, p); p += c.length; }
+    return out.buffer;
+  }
+  let paddle = null;
+  function loadPaddle(onProgress) {
+    if (paddle) return paddle;
+    return (paddle = (async () => {
+      const B = base() + 'paddle/';
+      const files = Object.keys(PADDLE_SIZES), total = files.reduce((s, f) => s + PADDLE_SIZES[f], 0), got = {};
+      const tick = () => { const n = files.reduce((s, f) => s + (got[f] || 0), 0); onProgress && onProgress(n / total * 0.95, `加载中文增强识别（首次约 ${Math.round(total / 1048576)}MB，之后离线可用）`); };
+      const buf = {};
+      const [, P, dict] = await Promise.all([
+        script(B + 'ort.wasm.min.js'),
+        import(B + 'paddleocr.mjs'),
+        fetch(B + 'dict.txt').then(r => { if (!r.ok) throw new Error('字典下载失败'); return r.text(); }),
+        ...files.map(f => fetchBuf(B + f, PADDLE_SIZES[f], n => { got[f] = n; tick(); }).then(b => { buf[f] = b; })),
+      ]);
+      const wasm = buf['ort-wasm-simd-threaded.wasm'], det = buf['det.onnx'], rec = buf['rec.onnx'];
+      const ort = window.ort;
+      // 没有跨源隔离时不能多线程；把已下载的 wasm 直接交给 ORT，避免重复下载
+      ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = B; ort.env.wasm.wasmBinary = wasm;
+      onProgress && onProgress(0.97, '初始化识别模型');
+      // CTC 解码：0 号是空白符，末尾补一个空格（与 PaddleOCR 的 use_space_char 一致）
+      return P.PaddleOcrService.createInstance({
+        ort,
+        detection: { modelBuffer: det, maxSideLength: 1280 },
+        recognition: { modelBuffer: rec, charactersDictionary: ['', ...dict.split('\n'), ' '] },
+      });
+    })().catch(e => { paddle = null; throw e; }));
+  }
+  // 画到画布：长边不超过 max，可旋转 0/90/270 度
+  async function toCanvas(file, max, rot = 0) {
+    const im = file instanceof HTMLCanvasElement ? file : await load(file);
+    const w0 = im.naturalWidth || im.width, h0 = im.naturalHeight || im.height;
+    const k = Math.min(1, max / Math.max(w0, h0)), w = Math.round(w0 * k), h = Math.round(h0 * k);
+    const a = rot * Math.PI / 180, cs = Math.abs(Math.cos(a)), sn = Math.abs(Math.sin(a));
+    const c = document.createElement('canvas'); c.width = Math.round(w * cs + h * sn); c.height = Math.round(w * sn + h * cs);
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.translate(c.width / 2, c.height / 2); g.rotate(rot * Math.PI / 180); g.drawImage(im, -w / 2, -h / 2, w, h);
+    return c;
+  }
+  async function paddleOcr(file, { onProgress } = {}) {
+    const svc = await loadPaddle(onProgress);
+    const run = async rot => {
+      const c = await toCanvas(file, 1600, rot), d = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+      const raw = await svc.recognize({ width: c.width, height: c.height, data: d.data }, {
+        onProgress: ev => { if (ev.type === 'rec' && ev.progress && ev.progress.total) onProgress && onProgress(ev.progress.current / ev.progress.total, '识别文字中'); },
+      });
+      const r = svc.processRecognition(raw.filter(x => x.confidence >= 0.5 && x.text.trim()));
+      return { text: r.text.trim(), confidence: Math.round(r.confidence * 100) };
+    };
+    onProgress && onProgress(0, '识别文字中');
+    // 评分：字数 × 置信度
+    const sc = r => r.text.replace(/\s/g, '').length * r.confidence;
+    let best = await run(0);
+    // 字太少可能是照片横着拍的，转 90°/270° 再试
+    if (best.text.replace(/\s/g, '').length < 8) {
+      for (const rot of [90, 270]) { const r = await run(rot); if (sc(r) > sc(best)) best = r; }
+    }
+    // 置信度偏低多半是拍歪了（检测框是水平的，斜的字会被切坏）：左右各转 6° 再试
+    if (best.confidence < 90) {
+      for (const rot of [-6, 6]) { const r = await run(rot); if (sc(r) > sc(best)) best = r; }
+    }
+    return { text: best.text, lines: best.text.split(/\n+/).map(s => s.trim()).filter(Boolean), confidence: best.confidence, engine: 'paddle' };
+  }
+
   // ---------------------------------------------------------------- OCR（tesseract.js，自托管）
   let worker = null, workerLangs = '';
-  async function ocr(file, { langs = 'chi_sim+eng', onProgress } = {}) {
+  async function tessOcr(file, { langs = 'chi_sim+eng', onProgress } = {}) {
     await script(base() + 'tesseract/tesseract.min.js');
     if (!worker || workerLangs !== langs) {
       if (worker) { try { await worker.terminate(); } catch (e) { } }
@@ -93,7 +196,7 @@ window.PineVision = (() => {
     const canvas = await prepForOcr(file);
     const { data } = await worker.recognize(canvas);
     const text = (data.text || '').replace(/[ \t]+/g, ' ').trim();
-    return { text, lines: text.split(/\n+/).map(s => s.trim()).filter(Boolean), confidence: data.confidence };
+    return { text, lines: text.split(/\n+/).map(s => s.trim()).filter(Boolean), confidence: data.confidence, engine: 'tess' };
   }
 
   // ---------------------------------------------------------------- 条码
@@ -120,7 +223,10 @@ window.PineVision = (() => {
   // ---------------------------------------------------------------- 文字匹配
   const deaccent = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
   const normEn = s => deaccent(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const normZh = s => String(s || '').replace(/[\s·・\-—_.,，。:：()（）'’"“”]/g, '');
+  // 台港豆袋、酒标常用繁体：只收咖啡与酒标上常见的字，统一转成简体再比对
+  const T2S = {}; ('亞亚 曬晒 處处 種种 產产 區区 莊庄 園园 淺浅 風风 蘭兰 達达 爾尔 薩萨 馬马 維维 倫伦 麥麦 鐵铁 藝艺 厭厌 發发 濕湿 淨净 凈净 號号 帶带 蘇苏 門门 臘腊 島岛 國国 雲云 貝贝 紅红 黃黄 長长 東东 華华 灣湾 魯鲁 盧卢 葉叶 羅罗 萊莱 納纳 諾诺 聖圣 瑪玛 買买 藍蓝 緬缅 賓宾 烏乌 臺台 齊齐 剛刚 剝剥 鄉乡 場场 廠厂 農农 處处 業业 級级 濃浓 醬酱 價价 純纯 啤啤 釀酿 酒酒 瓶瓶 歲岁 優优 選选 單单 混混 調调 製制 酸酸 甜甜 莓莓 檸柠 檬檬 橙橙 橘橘 蘋苹 熱热 帶带 葡葡 萄萄 櫻樱 桃桃 薑姜 薄薄 荷荷 黑黑 糖糖 焦焦 堅坚 果果 巧巧 克克 力力 香香 氣气 楓枫 層层 細细 緻致 圓圆 潤润 後后 韻韵 餘余 甘甘 蜂蜂 蜜蜜 處处 理理 法法 度度 烘烘 焙焙 豆豆 啡啡 咖咖 盎盎 磅磅 淨净 量量 拿拿 尼尼 亞亚 哥哥 斯斯 黎黎 加加 瓜瓜 宏宏 都都 秘秘 衣衣 索索 比比 肯肯 盧卢 旺旺 隆隆 迪迪 坦坦 桑桑 爪爪 哇哇 牙牙 夏夏 威威 夷夷 印印 越越 寮寮 菲菲 律律 摩摩 古古 吉吉 西西 墨墨 巴巴 多多 瓦瓦 啟启 劑剂 樂乐 藥药 師师 錄录 隊队 參参 鐘钟 階阶 爐炉 溫温 壓压 粉粉 粒粒 鮮鲜 點点 劃划').split(' ').forEach(p => { if (p[0] !== p[1]) T2S[p[0]] = p[1]; });
+  const t2s = s => String(s || '').replace(/[^\x00-\x7f]/g, c => T2S[c] || c);
+  const normZh = s => t2s(s).replace(/[\s·・\-—_.,，。:：()（）'’"“”\/、|｜]/g, '');
   function lev(a, b, cap = 2) {
     if (Math.abs(a.length - b.length) > cap) return cap + 1;
     let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -151,6 +257,13 @@ window.PineVision = (() => {
         if (/[一-鿿]/.test(n)) {
           const z = normZh(n);
           if (z.length >= 2 && zh.includes(z)) { const s = z.length * 3; if (s > score) { score = s; hit = n; used = ['ZH:' + z]; } }
+          // 3 个字以上的中文名允许 OCR 认错 1 个字（如“耶加雪菲”认成“耶加雪非”）；4 个字以上允许错 1 个且不能错首字
+          else if (fuzzy && z.length >= 3 && /^[一-鿿]+$/.test(z)) {
+            for (let i = 0; i + z.length <= zh.length; i++) {
+              let diff = 0; for (let j = 0; j < z.length && diff <= 1; j++) if (zh[i + j] !== z[j]) diff++;
+              if (diff === 1 && (z.length >= 4 || zh[i] === z[0])) { const s = z.length * 3 - 4; if (s > score) { score = s; hit = n; used = ['ZH:' + z]; } break; }
+            }
+          }
         } else {
           const e = normEn(n);
           const parts = deaccent(n).toUpperCase().split(/[^A-Z0-9]+/).filter(w => w.length >= 3 && !STOP.has(w));
@@ -174,19 +287,34 @@ window.PineVision = (() => {
     return out.filter(m => { if (m.used.length && m.used.every(w => taken.has(w))) return false; m.used.forEach(w => taken.add(w)); return true; });
   }
   // 从文字中提取日期（烘焙日期等）、重量、海拔
+  const MON = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
   function extract(text) {
-    const t = String(text).replace(/[Oo](?=\d)/g, '0');
+    // 繁转简、O→0、去掉千位逗号（1,900 masl）
+    // 数字旁边的 O/o 多半是 OCR 把 0 认错了（“1,90o masl”），但“12oz”的 o 要保留
+    const t = t2s(text).replace(/[Oo](?=\d)|(?<=\d)[Oo](?![zZ])/g, '0').replace(/(\d),(\d{3})(?!\d)/g, '$1$2');
     const r = {};
-    const d = t.match(/(20\d{2})\s*[.\-/年]\s*(\d{1,2})\s*[.\-/月]\s*(\d{1,2})/);
-    if (d) r.date = `${d[1]}-${d[2].padStart(2, '0')}-${d[3].padStart(2, '0')}`;
-    const w = t.match(/(\d{2,4})\s*(?:g|G|克)(?![a-z])/);
+    // 日期：先找所有日期，优先“烘焙/Roast”后面的，跳过“保质期/到期/Best before/EXP”后面的
+    const dates = [];
+    const pushD = (m, y, mo, d) => { if (+mo >= 1 && +mo <= 12 && +d >= 1 && +d <= 31) dates.push({ i: m.index, v: `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}` }); };
+    for (const m of t.matchAll(/(20\d{2})\s*[.\-/年]\s*(\d{1,2})\s*[.\-/月]\s*(\d{1,2})/g)) pushD(m, m[1], m[2], m[3]);
+    for (const m of t.matchAll(/(?<!\d)(\d{1,2})\s*[.\-/]\s*(\d{1,2})\s*[.\-/]\s*(20\d{2})/g)) pushD(m, m[3], m[2], m[1]);   // 欧洲写法 日.月.年
+    for (const m of t.matchAll(/(?<!\d)(\d{1,2})\s*(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\.?\s*,?\s*(20\d{2})/gi)) pushD(m, m[3], MON[m[2].toUpperCase()], m[1]);
+    for (const m of t.matchAll(/(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\.?\s*(\d{1,2})\s*,?\s*(20\d{2})/gi)) pushD(m, m[3], MON[m[1].toUpperCase()], m[2]);
+    const before = d => t.slice(Math.max(0, d.i - 16), d.i);
+    const dd = dates.find(d => /烘焙|烘培|烘豆|roast/i.test(before(d))) || dates.find(d => !/保质|到期|有效|赏味|最佳|best|exp|BB/i.test(before(d)));
+    if (dd) r.date = dd.v;
+    // 重量：优先“净含量/净重/Net Wt”后面的；不跨行，避免把“20↵G1”（日期+等级）认成 20g
+    const w = t.match(/(?:净含量|净重|net\s*w(?:eigh)?t\.?)[^\n\d]{0,4}(\d{2,4})[ \t]*(?:g|G|克)(?![a-zA-Z0-9])/i) || t.match(/(\d{2,4})[ \t]*(?:g|G|克)(?![a-zA-Z0-9])/);
     if (w) r.weight = +w[1];
+    const oz = t.match(/(\d{1,2}(?:\.\d)?)\s*(?:oz|OZ|盎司)/), lb = t.match(/(\d(?:\.\d+)?)\s*(?:lb|LB|lbs|磅)/);
+    if (!r.weight && oz) r.weight = Math.round(+oz[1] * 28.35);
+    if (!r.weight && lb) r.weight = Math.round(+lb[1] * 453.6);
     // OCR 常把“227g”认成“2279”：净含量/净重后面的 4 位数以 9 结尾时去掉末位
     const nw = t.replace(/\s+/g, '').match(/净(?:含量|重)[:：]?(\d{2,4})/);
     if (!r.weight && nw) { let n = nw[1]; if (n.length === 4 && n.endsWith('9') && +n > 1000) n = n.slice(0, 3); r.weight = +n; }
     const kg = t.match(/(\d(?:\.\d+)?)\s*(?:kg|KG|千克|公斤)/);
     if (!r.weight && kg) r.weight = Math.round(+kg[1] * 1000);
-    const a = t.match(/(\d{3,4})\s*(?:-|–|~|至)?\s*(\d{3,4})?\s*(?:masl|MASL|米|m(?![lL])|M(?![lL]))/);
+    const a = t.match(/(\d{3,4})\s*(?:-|–|~|～|至|到)?\s*(\d{3,4})?\s*(?:masl|MASL|米|公尺|m(?![lL])|M(?![lL]))/);
     if (a) r.altitude = a[2] ? `${a[1]}–${a[2]}m` : `${a[1]}m`;
     const abv = t.match(/(\d{2}(?:\.\d)?)\s*%\s*(?:vol|VOL|Vol|alc|ALC)?/);
     if (abv && +abv[1] >= 10 && +abv[1] <= 75) r.abv = +abv[1];
@@ -229,5 +357,7 @@ window.PineVision = (() => {
     return 'saved';
   }
 
-  return { img, pick, compress, ocr, barcode, match, extract, normZh, normEn, card, shareImage };
+  // 预先下载增强识别模型（设置页“离线下载”用）
+  const prefetch = onProgress => loadPaddle(onProgress).then(() => true);
+  return { img, pick, compress, ocr, engine, prefetch, barcode, match, extract, normZh, normEn, t2s, card, shareImage };
 })();
