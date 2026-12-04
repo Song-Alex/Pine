@@ -1,7 +1,9 @@
+/* Pine © 2026 Song-Alex. All rights reserved. 未经许可不得复制、修改、转载或商用。详见 LICENSE。 */
 /* Pine — 调酒应用主程序（原生 JS，无需构建） */
 (() => {
   'use strict';
   const D = window.PINE_DATA, W = window.PINE_WIKI;
+  const COPYRIGHT = '© 2026 Song-Alex 保留所有权利';
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -468,7 +470,7 @@
 
       <div class="sec-title"><h2>配方骨架</h2><a href="#/wiki/families">全部 ›</a></div>
       <div class="chips scroll">${D.families.filter(f => f.slots.length).map(f => `<a class="chip" href="#/wiki/families#${f.id}">${f.zh}</a>`).join('')}</div>
-      <p class="faint" style="margin-top:22px;text-align:center">理性饮酒 · 未成年人请勿饮酒 · 共收录 ${ALL.length} 款</p>`;
+      <p class="faint" style="margin-top:22px;text-align:center">理性饮酒 · 未成年人请勿饮酒 · 共收录 ${ALL.length} 款<br><a href="#/legal" style="color:inherit">${COPYRIGHT}</a></p>`;
   }, 'home');
 
   // ================================================================= 找酒（筛选）
@@ -1059,6 +1061,15 @@
     return topbar('百科') + '<div class="empty">没有这个页面</div>';
   }, 'wiki');
 
+  // ================================================================= 版权与声明
+  route(/^\/legal$/, () => topbar('版权与声明') + `
+    <div class="card"><h3>版权</h3><p class="story" style="margin:0">${COPYRIGHT}。<br>Pine 中的原创内容受著作权法保护，著作权人为 Song-Alex。原创内容包括源代码、界面与视觉设计、图标、文字与百科撰写、配方的选编与编排、数据的整理与结构（如材料分类体系、配方骨架、风味与平衡算法）。</p></div>
+    <div class="card"><h3>使用许可</h3><p class="story" style="margin:0">你可以通过官方网址浏览，并个人、非商业地使用本应用（包括添加到主屏幕和离线使用）。<br>未经著作权人书面许可，不得复制、修改、改编、转载、镜像、分发、出售或商用本应用的全部或部分内容，也不得批量抓取或用于训练、构建其他产品。</p></div>
+    <div class="card"><h3>商标</h3><p class="story" style="margin:0">应用中提及的酒类、咖啡及其他品牌名称与标志归各自所有者所有，仅用于识别与说明。本应用与这些品牌及其公司没有任何关联，也不代表其认可。</p></div>
+    <div class="card"><h3>资料与免责</h3><p class="story" style="margin:0">配方、百科与工具计算结果仅供学习参考。法规、品牌归属等以官方最新发布为准，酒精度、热量等为估算值。本应用按“现状”提供，不作任何保证。请理性饮酒，未成年人请勿饮酒。</p></div>
+    <div class="card"><h3>第三方组件</h3><p class="story" style="margin:0">本应用使用了以下开源组件，各自遵循其许可证：MiniSearch（MIT）、zxing-wasm（MIT）、paddleocr.js（MIT）、onnxruntime-web（MIT）、PaddleOCR PP-OCRv5 模型（Apache-2.0）、Tesseract.js（Apache-2.0）。</p></div>
+    <div class="card"><h3>授权联系</h3><p class="story" style="margin:0">如需引用、转载、合作或商业授权，请通过 GitHub 联系：<a href="https://github.com/Song-Alex" target="_blank" rel="noopener noreferrer">github.com/Song-Alex</a></p></div>`, 'me');
+
   // ================================================================= 基酒百科
   const SP = window.PINE_SPIRITS || [];
   const SPI = Object.fromEntries(SP.map(s => [s.id, s]));
@@ -1392,7 +1403,7 @@
         <button data-act="install">${ic('phone')}<span class="grow">添加到主屏幕</span><span>${standalone ? '已安装' : ''}</span></button>
         <button data-act="export">${ic('download')}<span class="grow">导出备份（收藏/吧台/配方/笔记）</span></button>
         <label style="display:flex;align-items:center;gap:12px;padding:13px 2px;cursor:pointer">${ic('upload')}<span class="grow">导入备份</span><input type="file" accept="application/json,.json" id="importFile" class="hide"></label></div>
-      <p class="faint" style="text-align:center">Pine · 数据版本 ${D.version} · ${D.recipes.length} 款配方 · ${D.ingredients.length} 种材料<br>理性饮酒，未成年人请勿饮酒</p>`;
+      <p class="faint" style="text-align:center">Pine · 数据版本 ${D.version} · ${D.recipes.length} 款配方 · ${D.ingredients.length} 种材料<br>理性饮酒，未成年人请勿饮酒<br>${COPYRIGHT} · <a href="#/legal">版权与声明</a></p>`;
   }, 'me');
   route(/^\/list\/(\w+)$/, ([k]) => {
     const T = { favs: '我的收藏', mine: '我的配方', made: '调过的酒', hist: '最近看过', want: '想试清单', liked: '试过喜欢' };

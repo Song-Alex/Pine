@@ -1,3 +1,4 @@
+/* Pine © 2026 Song-Alex. All rights reserved. 未经许可不得复制、修改、转载或商用。详见 LICENSE。 */
 /* Pine 图片能力：拍照/图库、压缩、IndexedDB 存图、OCR 文字识别、条码扫描、文字匹配。
    OCR 与条码库体积较大，只在第一次使用时加载，之后由 Service Worker 缓存，离线可用。 */
 window.PineVision = (() => {

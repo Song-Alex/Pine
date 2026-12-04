@@ -1,3 +1,4 @@
+/* Pine © 2026 Song-Alex. All rights reserved. 未经许可不得复制、修改、转载或商用。详见 LICENSE。 */
 /* Pine Coffee 板块：冲煮、饮品、豆子、百科与实用工具（数据来自 js/coffee.js） */
 window.PINE_COFFEE_INIT = api => {
   'use strict';
@@ -960,7 +961,7 @@ window.PINE_COFFEE_INIT = api => {
     <div class="card menu"><a href="#/c/tool/caffeine">${ic('heart')}<span class="grow">咖啡因记录</span></a><a href="#/c/tool/cost">${ic('calc')}<span class="grow">单杯成本</span></a></div>
     <div class="card menu"><a href="#/home">${ic('swapmode')}<span class="grow">切换到 Cocktail 调酒</span></a><a href="#/">${ic('home')}<span class="grow">回到启动选择页</span></a>
       <a href="#/me">${ic('gear')}<span class="grow">外观、识图引擎、备份与安装</span><span>与调酒板块共用</span></a></div>
-    <p class="faint" style="text-align:center">咖啡资料来自你的知识库（${(C.articles || []).length} 篇专题），每个数字可在“参考来源”中查到出处。<br>记录只保存在这台设备上，可在“备份”中导出。</p>`, 'c-me');
+    <p class="faint" style="text-align:center">咖啡资料来自你的知识库（${(C.articles || []).length} 篇专题），每个数字可在“参考来源”中查到出处。<br>记录只保存在这台设备上，可在“备份”中导出。<br>© 2026 Song-Alex 保留所有权利 · <a href="#/legal">版权与声明</a></p>`, 'c-me');
   route(/^\/c\/favs$/, () => topbar('收藏的饮品') + (S.favs.length ? `<div class="list">${S.favs.map(id => DRINKS.find(d => d.id === id)).filter(Boolean).map(d => `<a class="rc" href="#/c/d/${d.id}"><div class="sw" style="background:${grad(drinkColor(d))}"></div><div class="grow"><div class="t"><b>${esc(d.zh)}</b><i>${esc(d.en || '')}</i></div></div></a>`).join('')}</div>` : '<div class="empty">还没有收藏</div>'), 'c-me');
 
   // 口味画像（字段来自 96 模板）

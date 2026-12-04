@@ -1,0 +1,63 @@
+Pine — 版权与许可声明 / Copyright & License Notice
+
+版权所有 © 2026 Song-Alex。保留所有权利。
+Copyright © 2026 Song-Alex. All rights reserved.
+
+一、权利范围
+本仓库及 Pine 应用中的原创内容受著作权法保护，著作权人为 Song-Alex。原创内容包括但不限于：
+  - 源代码；
+  - 界面与视觉设计、图标；
+  - 文字说明与百科撰写；
+  - 配方的选编与编排；
+  - 数据的整理与结构（材料分类体系、配方骨架、风味与平衡算法等）。
+
+二、未经授权的禁止行为
+未经著作权人事先书面许可，任何人不得对上述内容的全部或部分进行以下行为：
+  - 复制、修改、改编、翻译或制作衍生作品；
+  - 发布、分发、转载、镜像或再许可；
+  - 出售或用于任何商业目的；
+  - 批量抓取，或用于训练、构建其他产品或服务。
+
+三、允许的使用
+  - 通过官方网址浏览，并供个人非商业使用本应用（包括“添加到主屏幕”和离线使用）。
+  - 在 GitHub 上查看本仓库，依 GitHub 服务条款进行；这不构成本声明以外的任何授权。
+
+四、第三方组件
+本应用包含的第三方开源组件（OCR、条码识别、全文搜索等）不属于上述原创内容，其使用遵循各自的许可证，详见 THIRD_PARTY_NOTICES.md 及 vendor/ 目录中的许可证文件。
+
+五、商标
+应用中提及的酒类、咖啡及其他品牌名称和标志，归各自所有者所有，仅用于识别与说明。本应用与这些品牌及其所属公司没有任何关联，也不代表其认可。
+
+六、资料与免责
+  - 配方、百科与工具计算结果仅供学习和参考。法规、品牌归属等信息以官方最新发布为准。
+  - 酒精度、热量等数值为估算值。
+  - 本应用按“现状”提供，不作任何明示或默示的保证；著作权人不对因使用本应用造成的任何损失承担责任。
+  - 请理性饮酒，未成年人请勿饮酒。
+
+七、授权联系
+如需引用、转载、合作或商业授权，请通过 GitHub 联系：https://github.com/Song-Alex
+
+------------------------------------------------------------------------
+
+ENGLISH
+
+Copyright © 2026 Song-Alex. All rights reserved.
+
+The original content of this repository and the Pine application is protected by copyright. This includes, without limitation:
+  - source code;
+  - user-interface and visual design, and icons;
+  - written text and encyclopedia entries;
+  - the selection and arrangement of recipes;
+  - data organisation and structure (ingredient taxonomy, recipe templates, flavour/balance logic).
+
+No part of it may be copied, modified, adapted, translated, published, distributed, mirrored, sublicensed, sold, used commercially, scraped, or used to train or build other products or services without the prior written permission of the copyright holder.
+
+Permitted use is limited to accessing the application through its official URL for personal, non-commercial use. Viewing this repository on GitHub is governed by GitHub's Terms of Service and grants no further rights.
+
+Third-party components are licensed under their own terms; see THIRD_PARTY_NOTICES.md and the license files in vendor/.
+
+Brand names and logos mentioned in the application belong to their respective owners and are used for identification only. The application is not affiliated with or endorsed by them.
+
+The application is provided "as is", without warranty of any kind. Information is for reference only. Please drink responsibly.
+
+Licensing enquiries: https://github.com/Song-Alex

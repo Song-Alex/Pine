@@ -1,3 +1,4 @@
+/* Pine © 2026 Song-Alex. All rights reserved. 未经许可不得复制、修改、转载或商用。详见 LICENSE。 */
 /* Pine 百科内容（离线） */
 window.PINE_WIKI = {
   methods: [

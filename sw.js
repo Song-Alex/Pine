@@ -1,5 +1,6 @@
+/* Pine © 2026 Song-Alex. All rights reserved. 未经许可不得复制、修改、转载或商用。详见 LICENSE。 */
 /* Pine Service Worker：预缓存全部文件，离线可用。更新配方或代码后把 VERSION 改一下即可推送新版本。 */
-const VERSION = 'pine-2026-12-03-assist-3';
+const VERSION = 'pine-2026-12-04-legal-1';
 // vendor/ 下的识别库和模型（共约 40MB）不预缓存：第一次使用识图时才下载，存进单独的 VENDOR 缓存，
 // 应用更新（VERSION 变化）时不删，避免每次更新都重新下载。换库或换模型时改 VENDOR 的名字。
 const VENDOR = 'pine-vendor-1';
