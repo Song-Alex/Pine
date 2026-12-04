@@ -49,6 +49,7 @@
     image: '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M20 16l-5-5-8 8"/>',
     bottle: '<path d="M10 2h4v3l1.5 2.5V20a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2V7.5L10 5z"/><path d="M8.5 12h7"/>',
     barrel: '<path d="M7 3h10c1.5 2.5 2 5.5 2 9s-.5 6.5-2 9H7c-1.5-2.5-2-5.5-2-9s.5-6.5 2-9z"/><path d="M5.4 8h13.2M5.4 16h13.2"/>',
+    spark: '<path d="M12 3c.5 3.5 2.5 5.5 6 6-3.5.5-5.5 2.5-6 6-.5-3.5-2.5-5.5-6-6 3.5-.5 5.5-2.5 6-6z"/><path d="M19 15c.2 1.3.9 2 2.2 2.2-1.3.2-2 .9-2.2 2.2-.2-1.3-.9-2-2.2-2.2 1.3-.2 2-.9 2.2-2.2z"/>',
     globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9S14.5 18.5 12 21c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z"/>',
   };
   const ic = (n, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${P[n] || ''}</svg>`;
@@ -208,6 +209,8 @@
       const tags = inferTags(r, a);
       META.set(r.id, { a, bases, strength, tags, color: colorOf(r), ids, text, allergens: allergensOf(r), occ: occasionsOf(r, a, tags, strength) });
     }
+    // 配方有增改（我的配方）时，小松的检索索引下次用时重建
+    if (typeof ASSISTANT !== 'undefined' && ASSISTANT) ASSISTANT.resetIndex();
   }
   // 过敏原：按材料及原料名/自制做法文字判断（奶洗工艺也会残留乳成分）
   const ALLERGEN_L = { egg: '蛋', dairy: '乳制品', nuts: '坚果', caffeine: '咖啡因' };
@@ -242,30 +245,30 @@
   // 替代宽容度：strict 只认同一材料及其细分/大类；common 允许同类替代；loose 再放宽到同一大家族（如黑麦↔苏格兰）
   if (!store.set.tol) store.set.tol = store.set.flex === false ? 'strict' : 'common';
   const TOL_L = { strict: '严格', common: '常见替代', loose: '宽松' };
-  function ingMatch(x) {
+  function ingMatch(x, bar = BAR) {
     const g = ING[x.i] || ING.other, tol = store.set.tol;
     if (x.opt) return { s: 'skip' };
     if (store.set.staples && (g.staple || ['water', 'salt', 'pepper'].includes(x.i))) return { s: 'ok' };
-    if (BAR.has(x.i)) return { s: 'ok' };
-    if (EQUIV[x.i] && BAR.has(EQUIV[x.i])) return { s: 'ok', by: EQUIV[x.i] };
-    const d = desc(x.i).find(k => BAR.has(k)); if (d) return { s: 'ok', by: d };
-    const a = anc(x.i).find(k => BAR.has(k));
+    if (bar.has(x.i)) return { s: 'ok' };
+    if (EQUIV[x.i] && bar.has(EQUIV[x.i])) return { s: 'ok', by: EQUIV[x.i] };
+    const d = desc(x.i).find(k => bar.has(k)); if (d) return { s: 'ok', by: d };
+    const a = anc(x.i).find(k => bar.has(k));
     if (a) return g.strict ? (tol === 'strict' ? { s: 'miss' } : { s: 'sub', by: a }) : { s: 'ok', by: a };
     if (tol === 'strict') return { s: 'miss' };
-    const alt = (x.alts || []).find(k => BAR.has(k)); if (alt) return { s: 'sub', by: alt };
+    const alt = (x.alts || []).find(k => bar.has(k)); if (alt) return { s: 'sub', by: alt };
     if (g.parent && (!g.strict || tol === 'loose')) {
-      const sib = desc(g.parent).find(k => BAR.has(k) && (tol === 'loose' || !ING[k].strict)); if (sib) return { s: 'sub', by: sib };
+      const sib = desc(g.parent).find(k => bar.has(k) && (tol === 'loose' || !ING[k].strict)); if (sib) return { s: 'sub', by: sib };
     }
     if (tol === 'loose') {
       const top = [x.i, ...anc(x.i)].pop();
-      const fam = desc(top).find(k => BAR.has(k)); if (fam) return { s: 'sub', by: fam };
+      const fam = desc(top).find(k => bar.has(k)); if (fam) return { s: 'sub', by: fam };
     }
     return { s: 'miss' };
   }
   const ingStatus = x => ingMatch(x).s;
-  function barCheck(r) {
+  function barCheck(r, bar = BAR) {
     const miss = [], sub = [], pairs = [];
-    for (const x of r.ings) { const m = ingMatch(x); if (m.s === 'miss') miss.push(x.i); else if (m.s === 'sub') { sub.push(x.i); pairs.push([m.by, x.i]); } }
+    for (const x of r.ings) { const m = ingMatch(x, bar); if (m.s === 'miss') miss.push(x.i); else if (m.s === 'sub') { sub.push(x.i); pairs.push([m.by, x.i]); } }
     return { miss: uniq(miss), sub: uniq(sub), pairs };
   }
   const subText = c => c.pairs.map(([by, i]) => `用${ingName(by)}代替${ingName(i)}`).join('；');
@@ -433,7 +436,7 @@
     const smart = [['easy', '新手入门', '≤4 种材料，无需自制'], ['fresh', '清爽气泡', '高球 · 菲士 · Spritz'], ['aperitif', '餐前开胃', '低度 · 微苦 · 起泡'],
       ['dessert', '餐后甜点', '奶香 · 咖啡 · 坚果'], ['zero', '无酒精', '人人都能喝'], ['hot', '热饮', '冬日暖身']];
     return `<div class="hello"><div class="logo">${LOGO}<h1 class="serif">Pine</h1><a class="mode-switch" href="#/c">${ic('swapmode')}Coffee</a></div><p>${greet}</p></div>
-      <div class="row"><a class="search grow" href="#/search?focus=1">${ic('find')}<input placeholder="搜酒名、材料、品牌…" readonly tabindex="-1"></a><button class="icon-btn" data-act="scan-cocktail" title="识图">${ic('camera')}</button></div>
+      <div class="row"><a class="search grow" href="#/search?focus=1">${ic('find')}<input placeholder="搜酒名、材料、品牌…" readonly tabindex="-1"></a>${ASSISTANT ? `<button class="icon-btn" data-act="assist" title="问小松">${ic('spark')}</button>` : ''}<button class="icon-btn" data-act="scan-cocktail" title="识图">${ic('camera')}</button></div>
       <div class="gap"></div>
       <div class="hero-pick" style="background:${grad(pm.color)}" data-act="open" data-id="${esc(p.id)}">
         <span class="lbl">今晚来一杯</span>
@@ -474,18 +477,24 @@
   function applyQuery(q) {
     if (!Object.keys(q).length || q.focus) return;
     Object.assign(F, newFilter());
-    if (q.base) q.base.split(',').forEach(x => F.base.add(x));
-    if (q.method) F.method.add(q.method);
-    if (q.flavor) F.fin.add(q.flavor);
+    // 多个值用逗号分隔（小松助手生成的链接会组合多个条件）
+    const L = k => (q[k] ? q[k].split(',').filter(Boolean) : []);
+    L('base').forEach(x => F.base.add(x));
+    L('method').forEach(x => F.method.add(x));
+    L('flavor').forEach(x => F.fin.add(x));
+    L('noflavor').forEach(x => F.fout.add(x));
     if (q.src) F.src.add(q.src);
     if (q.fam) F.fam.add(q.fam);
-    if (q.str) F.str.add(q.str);
-    if (q.ing) F.ingIn.push(q.ing);
+    L('str').forEach(x => F.str.add(x));
+    L('ing').forEach(x => F.ingIn.push(x));
+    L('noing').forEach(x => F.ingOut.push(x));
     if (q.glass) F.glass.add(q.glass);
     if (q.smart) F.smart = q.smart;
     if (q.q) F.q = q.q;
     if (q.fav) F.fav = true;
-    if (q.occ) F.occ.add(q.occ);
+    if (q.can) F.can = true;
+    L('occ').forEach(x => F.occ.add(x));
+    L('noalg').forEach(x => F.noAlg.add(x));
     if (q.tried) F.tried = q.tried;
   }
   function matchIng(m, id) { return m.ids.has(id) || desc(id).some(d => m.ids.has(d)); }
@@ -1364,6 +1373,7 @@
       <a href="#/lab?new=1">${ic('plus')}<span class="grow">从零创作一杯</span></a>
       <a href="#/party">${ic('party')}<span class="grow">派对批量计算</span><span>${store.party.length} 款</span></a>
       <a href="#/convert">${ic('calc')}<span class="grow">单位换算 · 酒精度计算</span></a>
+      ${ASSISTANT ? `<button data-act="assist">${ic('spark')}<span class="grow">问小松（智能助手）</span></button><button data-act="assist-set">${ic('gear')}<span class="grow">小松设置 · 接入大模型</span></button>` : ''}
       <button data-act="quiz">${ic('quiz')}<span class="grow">口味测试：帮我选一杯</span></button></div>
       <div class="card"><h3>设置</h3>
         <div class="row" style="justify-content:space-between;padding:6px 0"><span>外观</span><div class="seg">${[['auto', '跟随系统'], ['dark', '深色'], ['light', '浅色']].map(([k, v]) => `<button class="${store.set.theme === k ? 'on' : ''}" data-act="theme" data-v="${k}">${v}</button>`).join('')}</div></div>
@@ -1659,12 +1669,285 @@
     el.querySelector('[data-no]').onclick = () => { el.remove(); go('#/'); };
     document.body.appendChild(el);
   }
+  // ================================================================= 小松助手：调酒板块的资料、技能、工具与提示（界面与检索在 js/assistant.js）
+  const flat = (v, max = 4000) => { const out = []; const walk = x => { if (out.join('').length > max) return; if (typeof x === 'string') out.push(x); else if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === 'object') Object.values(x).forEach(walk); }; walk(v); return out.join(' ').slice(0, max); };
+  function cocktailAssist() {
+    const recUrl = r => '#/r/' + encodeURIComponent(r.id);
+    const N = s => String(s || '').toLowerCase().replace(/[\s·・\-–—'’]/g, '');
+    const NEG = /(不要|不想要|不想|不喜欢|讨厌|避开|别太|别|不太|不含|不加|不带|没有|没|无|少|忌)$/;
+    const negAt = (q, i) => NEG.test(q.slice(Math.max(0, i - 4), i));
+    // 配方里用到的材料名（中文、英文、别名）→ 材料 id，长的先匹配
+    const usedIng = new Set(ALL.flatMap(r => r.ings.map(x => x.i)).flatMap(i => [i, ...anc(i)]));
+    const ING_W = [];
+    D.ingredients.forEach(x => { if (x.id === 'other' || !usedIng.has(x.id)) return; [x.zh, x.en, ...(x.aliases || [])].filter(n => n && N(n).length >= 2).forEach(n => ING_W.push([N(n), x.id])); });
+    ING_W.sort((a, b) => b[0].length - a[0].length);
+    // 只说“金酒”“朗姆”这类大类时按基酒筛选
+    const BASE_OF = Object.fromEntries(D.ingredients.filter(x => x.base && !x.parent).map(x => [x.id, x.base]));
+    const FLAV = [[/酸甜/, ['sour', 'sweet']], [/酸/, ['sour']], [/甜/, ['sweet']], [/苦/, ['bitter']], [/果味|果香|水果味|水果/, ['fruity']], [/草本|药草/, ['herbal']], [/花香|花味/, ['floral']],
+      [/烟熏|泥煤味/, ['smoky']], [/奶香|奶油味|奶味|绵密/, ['creamy']], [/咖啡味/, ['coffee']], [/辛辣|辣|香料味/, ['spicy']], [/坚果味|坚果香/, ['nutty']], [/咸鲜|咸味|咸/, ['savory']],
+      [/清爽|爽口|解腻|清新|解渴|气泡/, ['fresh']], [/干型|干爽/, ['dry']], [/浓烈|烈一点|劲大|够劲/, ['strong']], [/热饮|热的|暖身|温热/, ['hot']]];
+    const STRW = [[/无酒精|不含酒精|零度|0度|不喝酒|不能喝酒|要开车|孕/, 'zero'], [/低度|度数低|不容易醉|微醺|淡一点|轻一点|低酒精|度数不高/, 'low'], [/中度|度数适中/, 'medium'], [/高度|度数高|很烈|烈一点的/, 'strong']];
+    const METHW = [[/摇和|雪克|摇出来|摇的/, 'shake'], [/搅拌|搅和/, 'stir'], [/兑和|直接兑/, 'build'], [/捣压|捣/, 'muddle'], [/冰沙|搅打/, 'blend']];
+    const OCCW = [[/餐前|开胃/, 'aperitif'], [/餐后|饭后|消食/, 'digestif'], [/睡前|睡觉前/, 'nightcap'], [/早午餐|brunch/i, 'brunch'], [/派对|聚会|party|轰趴/i, 'party'], [/夏天|夏日|解暑|消暑/, 'summer'], [/冬天|冬日|御寒/, 'winter']];
+    const ALGW = [[/(不要|不含|不吃|没有|不能吃|过敏).{0,3}(鸡)?蛋|蛋.{0,2}过敏/, 'egg'], [/乳糖不耐|(不要|不含|不喝|不能喝|过敏).{0,3}(奶|乳)|(奶|乳).{0,2}过敏/, 'dairy'], [/坚果过敏|(不要|不含).{0,2}坚果/, 'nuts'], [/(不要|不含|不想|怕).{0,3}咖啡因/, 'caffeine']];
+    function ingsIn(q) {
+      const n = N(q), out = []; let rest = n;
+      for (const [w, id] of ING_W) { const i = rest.indexOf(w); if (i < 0) continue; out.push({ id, neg: negAt(rest, i), w }); rest = rest.slice(0, i) + '□'.repeat(w.length) + rest.slice(i + w.length); }
+      return out;
+    }
+    function recipeIn(q) {
+      const n = N(q); let best = null, bl = 0;
+      for (const r of ALL) for (const nm of [r.zh, r.en]) { const k = N(nm); if (k.length >= (/[a-z]/.test(k) ? 4 : 2) && n.includes(k) && k.length > bl) { best = r; bl = k.length; } }
+      return best;
+    }
+    function parse(q) {
+      const f = { base: [], fin: [], fout: [], str: [], method: [], ingIn: [], ingOut: [], occ: [], noalg: [], easy: false, can: false, have: null };
+      const n = N(q);
+      FLAV.forEach(([re, tags]) => { const m = n.match(re); if (m && !(tags[0] === 'nutty' && /过敏/.test(n))) (negAt(n, m.index) ? f.fout : f.fin).push(...tags); });
+      if (/不太甜|别太甜|少甜|不甜|不要太甜/.test(n)) { f.fin = f.fin.filter(t => t !== 'sweet'); if (!f.fout.includes('sweet')) f.fout.push('sweet'); }
+      STRW.forEach(([re, v]) => { if (re.test(n)) f.str.push(v); });
+      METHW.forEach(([re, v]) => { if (re.test(n)) f.method.push(v); });
+      OCCW.forEach(([re, v]) => { if (re.test(q)) f.occ.push(v); });
+      ALGW.forEach(([re, v]) => { if (re.test(n)) f.noalg.push(v); });
+      f.easy = /新手|简单|容易|好做|入门|材料少|快手/.test(n);
+      const hv = q.match(/(?:我有|只有|家里有|手头有|手上有|用)(.+?)(?:能|可以|可)(?:调|做)/);
+      if (hv) { const ids = ingsIn(hv[1]).filter(x => !x.neg).map(x => x.id); if (ids.length) f.have = new Set(ids); }
+      else if (/我能调|能调什么|可以调什么|现在能调|吧台(里)?能/.test(n)) f.can = true;
+      if (!f.have) ingsIn(q).forEach(x => {
+        if (x.neg) f.ingOut.push(x.id);
+        else if (BASE_OF[x.id]) f.base.push(BASE_OF[x.id]);
+        else if (!['coffee'].includes(x.id) || !f.fin.includes('coffee')) f.ingIn.push(x.id);
+      });
+      // 已按过敏原排除（不含蛋）时，不再单列“不含蛋清”
+      if (f.noalg.includes('egg')) f.ingOut = f.ingOut.filter(i => !['egg_white', 'egg_yolk', 'egg'].includes(i));
+      if (f.noalg.includes('dairy')) f.ingOut = f.ingOut.filter(i => !['cream', 'milk', 'yogurt'].includes(i));
+      Object.keys(f).forEach(k => { if (Array.isArray(f[k])) f[k] = uniq(f[k]); });
+      f.n = ['base', 'fin', 'fout', 'str', 'method', 'ingIn', 'ingOut', 'occ', 'noalg'].reduce((s, k) => s + f[k].length, 0) + (f.easy ? 1 : 0) + (f.can ? 1 : 0) + (f.have ? 1 : 0);
+      return f;
+    }
+    // 用找酒页的筛选逻辑算结果（临时换掉筛选状态，算完恢复）
+    function find(f) {
+      const keep = Object.assign({}, F);
+      Object.assign(F, newFilter());
+      f.base.forEach(x => F.base.add(x)); f.fin.forEach(x => F.fin.add(x)); f.fout.forEach(x => F.fout.add(x)); f.str.forEach(x => F.str.add(x)); f.method.forEach(x => F.method.add(x));
+      F.ingIn = f.ingIn.slice(); F.ingOut = f.ingOut.slice(); f.occ.forEach(x => F.occ.add(x)); f.noalg.forEach(x => F.noAlg.add(x)); F.can = f.can; if (f.easy) F.smart = 'easy';
+      let res = runFilter();
+      Object.assign(F, keep);
+      if (f.have) res = res.filter(r => !barCheck(r, f.have).miss.length);
+      const p = new URLSearchParams();
+      [['base', f.base], ['flavor', f.fin], ['noflavor', f.fout], ['str', f.str], ['method', f.method], ['ing', f.ingIn], ['noing', f.ingOut], ['occ', f.occ], ['noalg', f.noalg]].forEach(([k, v]) => v.length && p.set(k, v.join(',')));
+      if (f.can) p.set('can', '1'); if (f.easy) p.set('smart', 'easy');
+      return { res, url: '#/search?' + p.toString().replace(/%2C/g, ',') };
+    }
+    const condText = f => [f.base.map(b => BASE_L[b]), f.fin.map(t => FLAVOR_L[t]), f.fout.map(t => '不' + FLAVOR_L[t]), f.str.map(s => STR_L[s]), f.method.map(m => METHOD_ZH[m]), f.ingIn.map(i => '含' + ingName(i)), f.ingOut.map(i => '不含' + ingName(i)), f.occ.map(o => OCC_L[o]), f.noalg.map(a => '不含' + ALLERGEN_L[a]), f.easy ? ['新手易做'] : [], f.can ? ['吧台能调'] : [], f.have ? ['只用' + [...f.have].map(ingName).join('、')] : []].flat().join(' · ');
+    function recipeText(r) {
+      const m = M(r), st = genSteps(r).list;
+      return { m, st, ings: r.ings.map(x => `${ingName(x.i)}${x.raw && x.raw !== ingName(x.i) ? `（${x.raw}）` : ''} ${amtText(x)}${x.opt ? '（可选）' : ''}`) };
+    }
+    function recipeReply(r) {
+      const { m, st, ings } = recipeText(r);
+      return { html: `<h4><a href="${recUrl(r)}">${esc(r.zh)}</a> <span class="faint small">${esc(r.en || '')}</span></h4>
+        <p class="small faint">约 ${fmt(m.a.abv)}% · ${esc(STR_L[m.strength])} · ${esc((r.methods || []).map(x => METHOD_ZH[x]).join(' + '))}${glassL(r.glass) ? ' · ' + esc(glassL(r.glass)) : ''}</p>
+        <p><b>材料</b></p><ul>${ings.map(s => `<li>${esc(s)}</li>`).join('')}</ul><p><b>做法</b></p><ol>${st.map(s => `<li>${esc(s)}</li>`).join('')}</ol>
+        ${BAR.size ? (() => { const c = barCheck(r); return `<p class="small">${c.miss.length ? `吧台还差：${esc(c.miss.map(ingName).join('、'))}` : '你的吧台材料够，现在就能调。'}${c.sub.length ? ' ' + esc(subText(c)) : ''}</p>`; })() : ''}`,
+        text: `${r.zh}：${ings.join('；')}。做法：${st.join('；')}`, acts: [{ label: '打开配方', url: recUrl(r) }, { label: '分步调制', act: 'stepmode-of', data: { id: r.id } }] };
+    }
+    function listReply(f, intro) {
+      const { res, url } = find(f);
+      if (!res.length) return { html: `<p>按「${esc(condText(f))}」没有找到合适的酒。可以少加一两个条件再试。</p>`, text: '没有找到' };
+      // 只有说“随便/随机/盲盒”时才随机挑一杯；“推荐一杯 xx 的”给出列表
+      const rnd = /随便|随机|盲盒|今晚来一杯/.test(intro || '');
+      const pick = rnd ? [res[Math.floor(Math.random() * res.length)]] : res.slice(0, 5);
+      return { html: `<p>${rnd ? '就它了：' : `按「${esc(condText(f))}」找到 <b>${res.length}</b> 款${res.length > 5 ? '，先看这几款' : ''}：`}</p><div class="list">${pick.map(r => card(r)).join('')}</div>`,
+        text: pick.map(r => r.zh).join('、'), acts: res.length > pick.length ? [{ label: `在找酒页查看全部 ${res.length} 款`, url }] : [] };
+    }
+    const pageRecipe = c => c.page && c.page.kind === 'recipe' ? BY[c.page.id] : null;
+    const skills = [
+      // 配方：做法、故事、能不能调、替代、类似
+      (q, c) => {
+        let r = recipeIn(q);
+        if (!r && /这杯|这款|这个酒|它|这道/.test(q)) r = pageRecipe(c);
+        if (!r) return null;
+        const n = N(q);
+        return {
+          score: 3, run: () => {
+            if (/故事|历史|由来|起源|来历|典故|为什么叫/.test(n)) return r.story ? { html: `<h4><a href="${recUrl(r)}">${esc(r.zh)}</a> 的故事</h4><p>${esc(r.story)}</p>${refLinks(r.refs)}`, text: r.story } : { html: `应用资料里没有「${esc(r.zh)}」的故事。`, text: '没有故事' };
+            if (/代替|替代|替换|换成|没有.+怎么办|用什么/.test(n)) {
+              const named = ingsIn(q).map(x => x.id).filter(id => r.ings.some(y => y.i === id || anc(y.i).includes(id)));
+              const ids = named.length ? named : uniq(r.ings.filter(x => !x.opt && !(ING[x.i] || {}).staple).map(x => x.i));
+              const rows = ids.map(id => { const real = (r.ings.find(y => y.i === id || anc(y.i).includes(id)) || {}).i || id; const s = swaps(real, (r.ings.find(y => y.i === real) || {}).alts).slice(0, 5); return `<li><b>${esc(ingName(real))}</b>：${s.length ? esc(s.map(ingName).join('、')) : '没有收录合适的替代'}</li>`; });
+              return { html: `<p><a href="${recUrl(r)}">${esc(r.zh)}</a> 里的材料可以这样替换（按材料分类推算，口味会有变化）：</p><ul>${rows.join('')}</ul>`, text: '替代方案' };
+            }
+            if (/类似|相似|差不多|变化|改编|同类|同款/.test(n)) {
+              const vs = (r.variants || []).map(v => BY[v.id || v] || ALL.find(x => x.zh === (v.zh || v))).filter(Boolean);
+              const fam = ALL.filter(x => x.family === r.family && x.id !== r.id && !vs.includes(x)).slice(0, 5 - Math.min(5, vs.length));
+              const all = vs.concat(fam).slice(0, 6);
+              return all.length ? { html: `<p>和 <a href="${recUrl(r)}">${esc(r.zh)}</a> ${vs.length ? '有关的变化与改编、' : ''}同属「${esc((FAM[r.family] || {}).zh || '')}」骨架的酒：</p><div class="list">${all.map(x => card(x)).join('')}</div>`, text: all.map(x => x.zh).join('、') } : { html: '没有找到类似的酒。', text: '' };
+            }
+            if (/能调|能做|还差|缺什么|缺啥|够不够|能不能调/.test(n)) {
+              if (!BAR.size) return { html: '你还没在吧台登记材料。登记后我就能告诉你每款酒还差什么。', text: '', acts: [{ label: '去登记吧台', url: '#/bar' }] };
+              const ck = barCheck(r);
+              return { html: `<p><a href="${recUrl(r)}">${esc(r.zh)}</a>：${ck.miss.length ? `还差 <b>${esc(ck.miss.map(ingName).join('、'))}</b>` : '<b>吧台材料够，现在就能调</b>'}${ck.sub.length ? `（${esc(subText(ck))}）` : ''}</p>`, text: ck.miss.length ? '还差' + ck.miss.map(ingName).join('、') : '能调' };
+            }
+            return recipeReply(r);
+          },
+        };
+      },
+      // 吧台：能调什么、买什么
+      (q) => {
+        const n = N(q);
+        if (!/吧台|库存/.test(n) || !/能调|总结|状态|还差|买什么|买哪|采购|划算|建议|有什么/.test(n)) return null;
+        return {
+          score: 2.8, run: () => {
+            if (!BAR.size) return { html: '你的吧台还是空的。先在吧台里勾选你有的酒和材料，我就能算出能调什么、再买哪样最划算。', text: '', acts: [{ label: '去吧台', url: '#/bar' }] };
+            const bs = barSummary();
+            return { html: `<p>你的吧台有 ${BAR.size} 样材料：现在能调 <b>${bs.can.length}</b> 款，只差 1 样的有 ${bs.one.length} 款。</p>${bs.can.length ? `<div class="list">${bs.can.slice(0, 4).map(r => card(r)).join('')}</div>` : ''}${bs.buy.length ? `<p>再买这些最划算：${bs.buy.slice(0, 4).map(([i, k]) => `<b>${esc(ingName(i))}</b>（多解锁 ${k} 款）`).join('、')}</p>` : ''}`,
+              text: `能调${bs.can.length}款`, acts: [{ label: '打开吧台', url: '#/bar' }, bs.can.length ? { label: '看全部能调的', url: '#/search?can=1' } : null].filter(Boolean) };
+          },
+        };
+      },
+      // 材料：是什么、用什么代替、有哪些品牌
+      (q, c) => {
+        const n = N(q);
+        if (recipeIn(q)) return null;
+        const xs = ingsIn(q); if (!xs.length) return null;
+        const id = xs[0].id, g = ING[id];
+        const sub = /代替|替代|替换|换成|没有.+怎么办|用什么/.test(n), what = /是什么|什么酒|介绍|品牌|哪些牌子|推荐.{0,2}牌子/.test(n);
+        if (!sub && !what) return null;
+        return {
+          score: 2.6, run: () => {
+            const s = swaps(id).slice(0, 6), used = ALL.filter(r => r.ings.some(x => x.i === id || anc(x.i).includes(id) || desc(id).includes(x.i))).length;
+            // 问“是什么”时，同名的品牌/基酒百科条目也带上一句
+            const enc = what && c.search ? c.search(g.zh, { types: ['brand', 'spirit', 'style'], limit: 3 }).find(h => N(h.d.title) === N(g.zh) || N(h.d.alias).includes(N(g.en))) : null;
+            return { html: `<h4>${esc(g.zh)} <span class="faint small">${esc(g.en || '')}</span></h4>${enc ? `<p>${esc(c.snippet(enc.d.text, g.zh, 200))} <a href="${esc(enc.d.url)}">${esc(enc.d.typeL)}</a></p>` : ''}
+              <p class="small">${esc(CAT_L[g.cat] || '')}${g.abv ? ' · 约 ' + g.abv + '%' : ''}${g.parent ? ' · 属于' + esc(ingName(g.parent)) : ''} · ${used} 款酒用到</p>
+              ${s.length ? `<p>可以用来代替：${esc(s.map(ingName).join('、'))}</p>` : '<p>没有收录合适的替代品。</p>'}${(g.brands || []).length ? `<p class="small">常见品牌：${esc(g.brands.slice(0, 6).join('、'))}</p>` : ''}`,
+              text: `${g.zh} 替代：${s.map(ingName).join('、')}`, acts: [{ label: '材料详情', act: 'ing', data: { id } }, { label: `看 ${used} 款用到它的酒`, url: '#/search?ing=' + id }] };
+          },
+        };
+      },
+      // 找酒：按基酒、口味、酒精度、材料、场合等条件
+      (q) => {
+        const f = parse(q), n = N(q);
+        const ask = /推荐|想喝|来一杯|来杯|找|有什么|有哪些|哪些|哪款|适合|能调|喝点|一款|一杯|给我|随便|随机|盲盒/.test(n);
+        if (!f.n && !/随便|随机|来一杯|推荐一杯|盲盒|喝点什么/.test(n)) return null;
+        if (!ask && f.n < 2 && !f.have) return null;
+        // “……比……多吗”“为什么”“有什么区别”这类是知识问题，不是找酒
+        if (!ask && /吗|为什么|比较|区别|是不是|多少/.test(n)) return null;
+        if (/区别|比较|为什么|是什么|不同|差别/.test(n) && !/推荐|想喝|来一杯|来杯|给我/.test(n)) return null;
+        // 明确在要酒（推荐/想喝 + 基酒或“鸡尾酒”）时分数高一些，在咖啡板块问也能找到
+        const strong = ask && (f.base.length || /鸡尾酒|cocktail/.test(n));
+        return { score: (strong ? 2.6 : 2) + Math.min(1, f.n * 0.2), run: () => listReply(f, q) };
+      },
+    ];
+    const tools = [
+      { name: 'find_cocktails', description: '按条件在应用的鸡尾酒库里找酒，返回酒名、酒精度、主要材料和链接。条件之间是“且”的关系。',
+        parameters: { type: 'object', properties: {
+          base: { type: 'array', items: { type: 'string', enum: D.bases.map(b => b[0]) }, description: '基酒大类：' + D.bases.map(b => b[0] + '=' + b[1]).join('，') },
+          flavor: { type: 'array', items: { type: 'string', enum: Object.keys(FLAVOR_L) }, description: '想要的口味：' + Object.entries(FLAVOR_L).map(([k, v]) => k + '=' + v).join('，') },
+          no_flavor: { type: 'array', items: { type: 'string', enum: Object.keys(FLAVOR_L) }, description: '不要的口味' },
+          strength: { type: 'array', items: { type: 'string', enum: Object.keys(STR_L) }, description: '酒精度档：' + Object.entries(STR_L).map(([k, v]) => k + '=' + v).join('，') },
+          ingredients: { type: 'array', items: { type: 'string' }, description: '必须包含的材料名（中文或英文）' },
+          exclude_ingredients: { type: 'array', items: { type: 'string' }, description: '不能包含的材料名' },
+          have_only: { type: 'array', items: { type: 'string' }, description: '用户手头只有这些材料时，列出能调的酒' },
+          occasion: { type: 'array', items: { type: 'string', enum: Object.keys(OCC_L) }, description: '场合：' + Object.entries(OCC_L).map(([k, v]) => k + '=' + v).join('，') },
+          can_make_with_my_bar: { type: 'boolean', description: '只看用户吧台现在能调的' }, easy: { type: 'boolean', description: '新手易做（材料少、无需自制）' },
+          limit: { type: 'integer', description: '最多返回几款，默认 6' } } },
+        run: a => {
+          const ids = names => uniq((names || []).flatMap(nm => { const x = ingsIn(nm); return x.length ? [x[0].id] : []; }));
+          const f = { base: a.base || [], fin: a.flavor || [], fout: a.no_flavor || [], str: a.strength || [], method: [], ingIn: ids(a.ingredients), ingOut: ids(a.exclude_ingredients), occ: a.occasion || [], noalg: [], easy: !!a.easy, can: !!a.can_make_with_my_bar, have: a.have_only && a.have_only.length ? new Set(ids(a.have_only)) : null };
+          const { res, url } = find(f), top = res.slice(0, Math.min(10, a.limit || 6));
+          return { data: { total: res.length, list_url: url, cocktails: top.map(r => { const m = M(r); return { name: r.zh, en: r.en, abv: fmt(m.a.abv) + '%', ingredients: uniq(r.ings.map(x => ingName(x.i))).join('、'), url: recUrl(r) }; }) }, ui: top.length ? `<div class="list">${top.slice(0, 4).map(r => card(r)).join('')}</div>` : '' };
+        } },
+      { name: 'get_cocktail_recipe', description: '取一款鸡尾酒的完整配方：材料与用量、做法步骤、载杯、装饰、酒精度、故事。', parameters: { type: 'object', properties: { name: { type: 'string', description: '酒名，中文或英文' } }, required: ['name'] },
+        run: a => { const r = recipeIn(a.name || '') || ALL.find(x => N(x.zh).includes(N(a.name)) || N(x.en).includes(N(a.name))); if (!r) return { data: { error: '应用里没有这款酒' } }; const { m, st, ings } = recipeText(r); return { data: { name: r.zh, en: r.en, abv: fmt(m.a.abv) + '%', glass: glassL(r.glass), garnish: r.garnish || '', ingredients: ings, steps: st, story: r.story || '', url: recUrl(r) }, ui: `<div class="list">${card(r)}</div>` }; } },
+      { name: 'my_bar', description: '查看用户吧台：有哪些材料、现在能调几款、只差一样的酒、再买什么最划算。', parameters: { type: 'object', properties: {} },
+        run: () => { const bs = barSummary(); return { data: { items: [...BAR].map(ingName), can_make: bs.can.slice(0, 15).map(r => r.zh), can_count: bs.can.length, one_missing_count: bs.one.length, best_buys: bs.buy.slice(0, 5).map(([i, k]) => ({ ingredient: ingName(i), unlocks: k })) } }; } },
+      { name: 'ingredient_info', description: '查一种材料（基酒、利口酒、糖浆、果汁等）：分类、酒精度、可替代的材料、常见品牌、用到它的酒有几款。', parameters: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
+        run: a => { const x = ingsIn(a.name || ''); if (!x.length) return { data: { error: '应用里没有这种材料' } }; const g = ING[x[0].id]; return { data: { name: g.zh, en: g.en, category: CAT_L[g.cat], abv: g.abv || null, parent: g.parent ? ingName(g.parent) : '', substitutes: swaps(g.id).slice(0, 8).map(ingName), brands: (g.brands || []).slice(0, 10), recipes_url: '#/search?ing=' + g.id } }; } },
+    ];
+    return {
+      mode: 'cocktail',
+      docs: () => {
+        const out = [];
+        ALL.forEach(r => { const m = M(r); out.push({ type: 'recipe', typeL: '鸡尾酒', title: r.zh, alias: [r.en, (FAM[r.family] || {}).zh, m.bases.map(b => BASE_L[b]).join(' ')].join(' '), text: [r.ings.map(x => ingName(x.i) + ' ' + amtText(x)).join('，'), r.taste, r.garnish && '装饰：' + r.garnish, r.story].filter(Boolean).join('。'), url: recUrl(r) }); });
+        D.ingredients.forEach(x => { if (x.id === 'other' || !usedIng.has(x.id)) return; out.push({ type: 'ing', typeL: '材料', title: x.zh, alias: [x.en, ...(x.aliases || []), ...(x.brands || [])].join(' '), text: `${CAT_L[x.cat] || ''}${x.abv ? '，约 ' + x.abv + '%' : ''}${x.parent ? '，属于' + ingName(x.parent) : ''}。可替代：${swaps(x.id).slice(0, 6).map(ingName).join('、')}`, url: '#/search?ing=' + x.id }); });
+        SP.forEach(s => {
+          out.push({ type: 'spirit', typeL: '基酒百科', title: s.zh, alias: [s.en, ...(s.aka || [])].join(' '), text: [s.tagline, s.summary, flat(s.definition, 1500), flat(s.production, 1500)].join(' '), url: '#/spirits/' + s.id });
+          (s.styles || []).forEach(st => out.push({ type: 'style', typeL: s.zh + '·风格', title: st.zh, alias: st.en, text: [st.def, st.flavor, flat(st.examples)].join(' '), url: '#/spirits/' + s.id }));
+          (s.brands || []).forEach(b => out.push({ type: 'brand', typeL: s.zh + '·品牌', title: b.zh, alias: b.en, text: [b.style, b.country, b.region, b.founded && b.founded + ' 年创立', b.owner && '归属：' + b.owner, b.story, flat(b.profile), flat(b.products)].filter(Boolean).join('。'), url: '#/spirits/' + s.id }));
+        });
+        TOPICS.forEach(t => out.push({ type: 'topic', typeL: '专题', title: t.zh, text: flat(t, 6000), url: '#/topic/' + t.id }));
+        W.methods.forEach(m => out.push({ type: 'wiki', typeL: '调制方法', title: m.zh, alias: m.en, text: [m.when, ...(m.how || []), m.tip].join('。'), url: '#/wiki/methods' }));
+        W.glasses.forEach(g => out.push({ type: 'wiki', typeL: '载杯', title: g.zh, alias: g.en, text: `${g.ml}，${g.use}`, url: '#/wiki/glass' }));
+        W.ice.forEach(i => out.push({ type: 'wiki', typeL: '冰', title: i.zh, alias: i.en, text: i.use, url: '#/wiki/glass' }));
+        W.terms.forEach(([en, zh]) => out.push({ type: 'wiki', typeL: '调酒术语', title: en, text: zh, url: '#/wiki/terms' }));
+        W.training.forEach(t => out.push({ type: 'wiki', typeL: '技法训练', title: t.title, text: (t.items || []).join('。'), url: '#/wiki/training' }));
+        D.families.filter(f => f.slots.length).forEach(f => out.push({ type: 'wiki', typeL: '配方骨架', title: f.zh, text: [f.core, f.ratio, f.desc].join('。'), url: '#/wiki/families#' + f.id }));
+        allPreps().forEach(p => out.push({ type: 'prep', typeL: '自制备料', title: p.name, text: p.how, url: '#/wiki/preps' }));
+        return out;
+      },
+      pages: [
+        { names: ['发现', '调酒首页', '鸡尾酒首页', 'cocktail'], url: '#/home', title: '发现' }, { names: ['找酒', '搜酒', '筛选', '搜索'], url: '#/search', title: '找酒' },
+        { names: ['吧台', '我的吧台', '库存'], url: '#/bar', title: '我的吧台' }, { names: ['基酒', '基酒百科', '烈酒百科'], url: '#/spirits', title: '基酒百科' },
+        { names: ['百科', '调酒百科'], url: '#/wiki', title: '调酒百科' }, { names: ['我的', '设置', '个人中心'], url: '#/me', title: '我的' },
+        { names: ['酒库', '我的酒库', '酒瓶'], url: '#/cellar', title: '我的酒库' }, { names: ['收藏', '我的收藏'], url: '#/list/favs', title: '我的收藏' },
+        { names: ['想试清单', '想试'], url: '#/list/want', title: '想试清单' }, { names: ['我的配方', '自创配方'], url: '#/list/mine', title: '我的配方' },
+        { names: ['调过的酒', '调酒记录'], url: '#/list/made', title: '调过的酒' }, { names: ['最近看过', '浏览记录'], url: '#/list/hist', title: '最近看过' },
+        { names: ['配方实验室', '实验室', '从零创作', '创作一杯'], url: '#/lab?new=1', title: '配方实验室' }, { names: ['派对', '派对批量', '批量计算'], url: '#/party', title: '派对批量计算' },
+        { names: ['单位换算', '换算', '酒精度计算'], url: '#/convert', title: '单位换算 · 酒精度计算' }, { names: ['调制方法', '调法'], url: '#/wiki/methods', title: '调制方法' },
+        { names: ['载杯', '酒杯', '杯型', '冰块'], url: '#/wiki/glass', title: '载杯与冰' }, { names: ['术语表', '调酒术语'], url: '#/wiki/terms', title: '术语表' },
+        { names: ['配方骨架', '骨架'], url: '#/wiki/families', title: '配方骨架' }, { names: ['自制备料', '糖浆做法'], url: '#/wiki/preps', title: '自制备料' },
+        { names: ['技法训练', '训练'], url: '#/wiki/training', title: '技法训练' }, { names: ['材料百科', '基酒与材料'], url: '#/wiki/ingredients', title: '基酒与材料' },
+        { names: ['理性饮酒'], url: '#/wiki/responsible', title: '理性饮酒' },
+        { names: ['识图', '拍照识别', '扫酒标', '拍酒标', '拍酒单', '识别酒标'], act: 'scan-cocktail', title: '识图' },
+        { names: ['口味测试', '帮我选一杯'], act: 'quiz', title: '口味测试' },
+        { names: ['启动页', '首页选择', '选择板块'], url: '#/', title: '启动页' },
+      ],
+      page: (path) => {
+        let m = path.match(/^\/r\/(.+)$/);
+        if (m) { const r = BY[decodeURIComponent(m[1])]; if (r) return { kind: 'recipe', id: r.id, title: r.zh, info: `${r.en || ''}，材料：${uniq(r.ings.map(x => ingName(x.i))).join('、')}` }; }
+        m = path.match(/^\/spirits\/(\w+)$/); if (m && SPI[m[1]]) return { kind: 'spirit', title: SPI[m[1]].zh + '（基酒百科）' };
+        const t = { '/home': '发现', '/search': '找酒', '/bar': `我的吧台（${BAR.size} 样材料）`, '/spirits': '基酒百科', '/wiki': '调酒百科', '/me': '我的', '/cellar': '我的酒库', '/lab': '配方实验室', '/party': '派对批量计算', '/convert': '单位换算' }[path];
+        return t ? { kind: 'page', title: t } : null;
+      },
+      skills, tools,
+      suggest: c => {
+        const r = pageRecipe(c);
+        if (r) return [`${r.zh}怎么做`, BAR.size ? '这杯我还差什么' : '这杯的材料能用什么代替', '有类似的酒吗', `${r.zh}的故事`];
+        if (c.path === '/bar') return ['我的吧台能调什么', '再买哪样最划算', '我有金酒和汤力水能调什么'];
+        return ['推荐一杯清爽的金酒鸡尾酒', '不太甜的威士忌鸡尾酒', '无酒精的有哪些', '莫吉托怎么做', '金巴利可以用什么代替', '打开吧台'];
+      },
+      tip: c => {
+        const r = pageRecipe(c);
+        if (r && BAR.size) { const ck = barCheck(r); return ck.miss.length ? (ck.miss.length <= 2 ? { key: 'miss-' + r.id, text: `这杯你还差：${ck.miss.map(ingName).join('、')}`, ask: '这杯的材料能用什么代替', btn: '有替代吗' } : null) : { key: 'can-' + r.id, text: '你的吧台材料够，这杯现在就能调。', ask: `${r.zh}怎么做`, btn: '看做法' }; }
+        if (c.path === '/bar' && BAR.size) { const bs = barSummary(); if (bs.buy.length) return { key: 'buy', text: `再买「${ingName(bs.buy[0][0])}」能多解锁 ${bs.buy[0][1]} 款酒。`, ask: '再买哪样最划算', btn: '看建议' }; }
+        if (c.path === '/home' && new Date().getHours() >= 22) return { key: 'late', text: '夜深了，想来点低度或无酒精的？', ask: '推荐一杯低度的', btn: '推荐一杯' };
+        return null;
+      },
+    };
+  }
   // 供 Coffee 板块（js/coffee-app.js）使用的公共工具
+  const ASSIST = [];
+  const runAct = (name, data = {}) => { const el = document.createElement('button'); Object.entries(data).forEach(([k, v]) => { el.dataset[k] = v; }); A[name] && A[name](el); };
   if (window.PINE_COFFEE_INIT) {
     try {
       window.PINE_COFFEE_INIT({ route, ic, esc, $, $$, uniq, fmt, sheet, closeSheet, toast, store, save, topbar, after, go, render, refLinks, grad,
-        act: (name, fn) => { A[name] = fn; }, stopTimers, P, scanFlow: o => scanFlow(o), scanFile: () => SCAN_FILE });
+        act: (name, fn) => { A[name] = fn; }, stopTimers, P, scanFlow: o => scanFlow(o), scanFile: () => SCAN_FILE, assist: p => ASSIST.push(p) });
     } catch (e) { console.error('Coffee 板块加载失败', e); }
+  }
+  // 小松助手（js/assistant.js）：要用到配方索引，在 reindex() 之后初始化
+  let ASSISTANT = null;
+  function initAssist() {
+    if (!window.PINE_ASSIST_INIT || !window.MiniSearch) return;
+    try {
+      ASSIST.unshift(cocktailAssist());
+      ASSISTANT = window.PINE_ASSIST_INIT({ esc, ic, $, $$, go, toast, store, save, sheet, closeSheet, providers: ASSIST, act: runAct });
+      A.assist = el => ASSISTANT.open(el && el.dataset.ask);
+      A['assist-set'] = () => ASSISTANT.settings();
+      window.PineAssist = ASSISTANT;
+      A['stepmode-of'] = el => { const r = BY[el.dataset.id]; if (r) { go('#/r/' + encodeURIComponent(r.id)); setTimeout(() => stepMode(r), 300); } };
+    } catch (e) { console.error('小松助手加载失败', e); }
   }
   function registerSW() {
     if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
@@ -1679,6 +1962,7 @@
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloading) { reloading = true; location.reload(); } });
   }
   reindex();
+  initAssist();
   applyTheme();
   matchMedia('(prefers-color-scheme: light)').addEventListener && matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme);
   window.addEventListener('hashchange', () => { closeSheet(); render(); });

@@ -35,7 +35,7 @@ window.PINE_COFFEE_INIT = api => {
     const fresh = S.beans.filter(b => !b.done).slice(0, 4);
     const pick = METHODS.length ? METHODS[(new Date().getDate()) % METHODS.length] : null;
     return `<div class="hello"><div class="logo">${coffeeLogo()}<h1 class="serif">Pine Coffee</h1><a class="mode-switch" href="#/home">${ic('swapmode')}Cocktail</a></div><p>${greet}</p></div>
-      <div class="row"><a class="search grow" href="#/c/wiki?focus=1">${ic('find')}<input placeholder="搜冲煮法、饮品、产区、术语…" readonly tabindex="-1"></a><button class="icon-btn" data-act="c-scan" title="识图">${ic('camera')}</button></div>
+      <div class="row"><a class="search grow" href="#/c/wiki?focus=1">${ic('find')}<input placeholder="搜冲煮法、饮品、产区、术语…" readonly tabindex="-1"></a>${window.PINE_ASSIST_INIT && window.MiniSearch ? `<button class="icon-btn" data-act="assist" title="问小松">${ic('spark')}</button>` : ''}<button class="icon-btn" data-act="c-scan" title="识图">${ic('camera')}</button></div>
       <div class="gap"></div>
       <div class="c-hero">
         ${last ? `<div class="lbl">上一杯</div><h2 class="serif">${esc(methodName(last.method))}</h2><div class="meta">${esc(last.beanName || '')} · ${fmt(last.dose || 0)}g : ${fmt(last.water || 0)}g · ${esc(last.date || '')}</div>
@@ -999,4 +999,208 @@ window.PINE_COFFEE_INIT = api => {
       if (e.target.closest('[data-save]')) { if (!f('name').value.trim()) return toast('请填写名称'); const o = ex || { id: uid() }; ['name', 'type', 'grade', 'contact', 'phone', 'note'].forEach(n => o[n] = f(n).value.trim()); if (!ex) S.suppliers.unshift(o); save(); closeSheet(); render(); }
     });
   });
+
+  // ---------------------------------------------------------------- 小松助手：咖啡板块的资料、技能、工具与提示（界面与检索在 js/assistant.js）
+  // 打开冲煮法并直接开始计时
+  act('c-brewgo', el => { go('#/c/brew/' + el.dataset.id); setTimeout(() => { const b = document.querySelector('[data-act="c-timer"]'); b && b.click(); }, 400); });
+  if (api.assist) api.assist(coffeeAssist());
+  function coffeeAssist() {
+    const N = s => String(s || '').toLowerCase().replace(/[\s·・\-–—'’()（）]/g, '');
+    const strip = h => String(h || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+    const flat = (v, max = 3000) => { const out = []; const walk = x => { if (out.join('').length > max) return; if (typeof x === 'string') out.push(x); else if (typeof x === 'number') out.push(String(x)); else if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === 'object') Object.values(x).forEach(walk); }; walk(v); return out.join(' ').slice(0, max); };
+    // 名称拆成几种叫法：按括号、斜杠切；再按空格切出单词（如“V60 手冲”→ V60），但通用英文词不单独用
+    const STOPW = new Set(['filter', 'style', 'coffee', 'cold', 'brew', 'pot', 'press', 'iced', 'hot', 'drip', 'dripper', 'concentrate', 'black', 'white', 'long', 'short', 'the', 'de', 'of', 'and', 'cup', 'flat', 'bottom', 'dutch', 'buna']);
+    const parts = s => { const a = String(s || '').split(/[（(/、,，]/).map(x => x.trim()).filter(Boolean); return a.concat(a.flatMap(x => x.split(/\s+/)).filter(w => w && !STOPW.has(w.toLowerCase()))); };
+    // 常见叫法 → 冲煮法（“手冲”以 V60 为代表）
+    const M_ALIAS = { v60: ['手冲', '滤杯'], 'french-press': ['法压', '法式压滤'], 'aeropress-filter': ['爱乐压'], moka: ['摩卡壶'], 'cold-brew': ['冷萃', '冷泡'], 'cold-drip': ['冰滴'], syphon: ['虹吸'], espresso: ['意式浓缩', 'espresso'], clever: ['聪明杯'], kalita: ['蛋糕滤杯'], chemex: ['chemex'], turkish: ['土耳其'], phin: ['越南滴滤'] };
+    const names = (arr, extra = () => []) => arr.flatMap(x => [x.zh, ...parts(x.zh), x.en, ...parts(x.en), ...extra(x)].filter(Boolean).map(n => [N(n), x])).filter(([n]) => n.length >= (/^[a-z0-9]+$/.test(n) ? 3 : 2)).sort((a, b) => b[0].length - a[0].length);
+    const MN = names(METHODS, m => M_ALIAS[m.id] || []), DN = names(DRINKS);
+    const ON = []; (BE.origins || []).forEach(o => { [o.zh, o.en].forEach(n => n && N(n).length >= 2 && ON.push([N(n), { o, r: null }])); (o.regions || []).forEach(r => parts(r.zh).concat(parts(r.en)).forEach(n => N(n).length >= 2 && !/^(东|南|西|北|中)(部|方)?(省|高地)?$/.test(n) && ON.push([N(n), { o, r }]))); }); ON.sort((a, b) => b[0].length - a[0].length);
+    const GN = (C.glossary || []).flatMap(g => [g.zh, g.en].filter(n => n && N(n).length >= 2).map(n => [N(n), g])).sort((a, b) => b[0].length - a[0].length);
+    const find = (L, q) => { const n = N(q); const hit = L.find(([k]) => n.includes(k)); return hit ? hit[1] : null; };
+    const fmtP = p => [p.ratio && `粉水比 ${p.ratio}`, p.tempMin && `水温 ${p.tempMin}${p.tempMax ? '–' + p.tempMax : ''}℃`, p.grind && `研磨 ${p.grind}`, p.timeSec && `时间 ${toArr(p.timeSec).map(s => fmtSec(s)).join('–')}`].filter(Boolean);
+    const stepTxt = m => toArr(m.steps).map(s => typeof s === 'string' ? s : s.do).filter(Boolean);
+    function methodReply(m, q) {
+      const p = m.params || {}, b = baseOf(m), d = (String(q).match(/(\d+(?:\.\d+)?)\s*(?:g|克)/i) || [])[1];
+      return { html: `<h4><a href="#/c/brew/${esc(m.id)}">${esc(m.zh)}</a> <span class="faint small">${esc(m.en || '')}</span></h4>${m.summary ? `<p>${esc(m.summary)}</p>` : ''}
+        <ul>${fmtP(p).map(s => `<li>${esc(s)}</li>`).join('')}</ul>${d ? `<p>按 1:${b.ratio}，<b>${d} g</b> 粉约用 <b>${Math.round(d * b.ratio)} g</b> 水。</p>` : ''}
+        ${stepTxt(m).length ? `<p><b>步骤</b>（${b.dose} g 粉）</p><ol>${stepTxt(m).map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}${(m.tips || []).length ? `<p class="small">要点：${esc(toArr(m.tips).slice(0, 2).map(txt).join('；'))}</p>` : ''}`,
+        text: `${m.zh}：${fmtP(p).join('，')}`, acts: [{ label: '打开冲煮法', url: '#/c/brew/' + m.id }, { label: '开始冲煮计时', act: 'c-brewgo', data: { id: m.id } }] };
+    }
+    function drinkReply(d) {
+      return { html: `<h4><a href="#/c/d/${esc(d.id)}">${esc(d.zh)}</a> <span class="faint small">${esc(d.en || '')}</span></h4>${toArr(d.ingredients).length ? `<p><b>材料</b></p><ul>${toArr(d.ingredients).map(i => `<li>${esc([i.name, [i.amount, i.unit].filter(Boolean).join(' '), i.note && `（${i.note}）`].filter(Boolean).join(' '))}</li>`).join('')}</ul>` : ''}${toArr(d.steps).length ? `<p><b>做法</b></p><ol>${toArr(d.steps).map(s => `<li>${esc(txt(s))}</li>`).join('')}</ol>` : ''}${d.glass ? `<p class="small faint">杯子：${esc(txt(d.glass))}</p>` : ''}`,
+        text: `${d.zh}：${toArr(d.ingredients).map(i => i.name + ' ' + (i.amount || '') + (i.unit || '')).join('；')}`, acts: [{ label: '打开饮品', url: '#/c/d/' + d.id }] };
+    }
+    function originReply({ o, r }) {
+      if (r) return { html: `<h4><a href="#/c/origin/${esc(o.id)}">${esc(o.zh)} · ${esc(r.zh)}</a></h4><p>${esc(flat(Object.assign({}, r, { zh: '', en: '' }), 500))}</p>`, text: `${o.zh} ${r.zh}`, acts: [{ label: '打开产区', url: '#/c/origin/' + o.id }] };
+      return { html: `<h4><a href="#/c/origin/${esc(o.id)}">${esc(o.zh)}</a> <span class="faint small">${esc(o.en || '')}</span></h4>${o.overview ? `<p>${esc(txt(o.overview).slice(0, 220))}</p>` : ''}
+        <ul>${[o.flavor && `风味：${txt(o.flavor)}`, o.process && `处理法：${txt(o.process)}`, o.varieties && `品种：${txt(o.varieties)}`, o.harvest && `产季：${txt(o.harvest)}`].filter(Boolean).map(s => `<li>${esc(s.slice(0, 160))}</li>`).join('')}</ul>`,
+        text: `${o.zh}：${txt(o.flavor)}`, acts: [{ label: '打开产区', url: '#/c/origin/' + o.id }] };
+    }
+    const bedtime = () => { const [bh, bm] = (S.set.bed || '23:00').split(':').map(Number), t = new Date(); t.setHours(bh, bm, 0, 0); if (t < Date.now()) t.setDate(t.getDate() + 1); return t; };
+    const skills = [
+      // 冲煮法：参数、步骤、按粉量算水
+      (q, c) => {
+        let m = find(MN, q); const n = N(q);
+        if (!m && c.page && c.page.kind === 'method' && /这个|它|这种|参数|比例|水温|步骤|几克|多少水/.test(n)) m = METHODS.find(x => x.id === c.page.id);
+        if (!m) return null;
+        if (/计时|开冲|冲一杯|开始冲/.test(n)) return { score: 3.2, run: () => ({ html: `好的，打开「<a href="#/c/brew/${esc(m.id)}">${esc(m.zh)}</a>」并开始计时。`, text: '开始计时', auto: { act: 'c-brewgo', data: { id: m.id } } }) };
+        if (find(DN, q) && !/冲|参数|水温|粉水比|研磨/.test(n)) return null;
+        const how = /怎么冲|怎么做|参数|比例|粉水比|水温|研磨|步骤|几克|克|多少水|时间|教程|技巧/.test(n);
+        // “冷萃的咖啡因比热的多吗”这类知识问题交给检索
+        if (!how && /吗|为什么|区别|比较|是不是/.test(n)) return null;
+        return { score: how || n.length <= 10 ? 3 : 1.5, run: () => methodReply(m, q) };
+      },
+      // 开始计时（没说冲煮法时去冲煮页选择）
+      (q, c) => {
+        const n = N(q); if (!/计时|开冲|冲一杯/.test(n)) return null;
+        const m = c.page && c.page.kind === 'method' ? METHODS.find(x => x.id === c.page.id) : null;
+        return { score: 2.5, run: () => m ? { html: `好的，开始「${esc(m.zh)}」的冲煮计时。`, text: '开始计时', auto: { act: 'c-brewgo', data: { id: m.id } } } : { html: '先选一种冲煮法，进入后点“开始冲煮”就会按步骤计时、提示注水。', text: '', acts: [{ label: '选冲煮法', url: '#/c/brew?timer=1' }, { label: 'V60 手冲', act: 'c-brewgo', data: { id: 'v60' } }] } };
+      },
+      // 粉水比换算
+      (q) => {
+        const n = N(q), d = n.match(/(\d+(?:\.\d+)?)(?:g|克)/), r = n.match(/1[:：比](\d+(?:\.\d+)?)/);
+        if (!d || !/粉|豆/.test(n) || !/水|比例|粉水比/.test(n) || find(MN, q)) return null;
+        return { score: 2.6, run: () => { const ratio = r ? +r[1] : baseOf(METHODS.find(x => x.id === 'v60') || METHODS[0]).ratio, w = Math.round(+d[1] * ratio); return { html: `${d[1]} g 粉按 1:${ratio} 约用 <b>${w} g</b> 水${r ? '' : '（V60 手冲的常用比例；其他冲煮法比例不同）'}。`, text: `${w} g 水`, acts: [{ label: '粉水比计算器', url: '#/c/tool/ratio' }] }; } };
+      },
+      // 饮品
+      (q, c) => {
+        let d = find(DN, q); const n = N(q);
+        if (!d && c.page && c.page.kind === 'drink' && /这杯|这个|它|怎么做/.test(n)) d = DRINKS.find(x => x.id === c.page.id);
+        if (!d) return null;
+        const d2 = DN.find(([k, x]) => x !== d && n.includes(k) && !N(d.zh).includes(k));
+        if (d2 && /区别|不同|差别/.test(n)) return { score: 3, run: () => { const a = drinkReply(d), b = drinkReply(d2[1]); return { html: `<p>两款的配方放在一起看：</p>${a.html}${b.html}`, text: a.text + '\n' + b.text, acts: a.acts.concat(b.acts) }; } };
+        return { score: /怎么做|配方|做法|材料|比例|是什么|怎么调/.test(n) || n.length <= 8 ? 2.8 : 1.4, run: () => drinkReply(d) };
+      },
+      // 产区与小产区
+      (q, c) => {
+        const hit = find(ON, q), n = N(q);
+        if (!hit) return null;
+        if (/豆袋|拍|识别/.test(n)) return null;
+        return { score: /风味|特点|产区|介绍|怎么样|什么味|处理|品种|海拔|产季|好喝/.test(n) || n.length <= 8 ? 2.6 : 1.2, run: () => originReply(hit) };
+      },
+      // 术语：什么是 X
+      (q) => {
+        const n = N(q); if (!/什么是|是什么|什么意思|指什么|含义|定义/.test(n)) return null;
+        const g = find(GN, q); if (!g) return null;
+        // “耶加雪菲是什么风味”问的是产区，不是“风味”这个术语：文字里有更长的产区/冲煮法/饮品名时让给它们
+        const gl = Math.max(N(g.zh).length, 0), longer = [ON, MN, DN].some(L => { const h = L.find(([k]) => N(q).includes(k)); return h && h[0].length >= gl; });
+        if (longer && !N(q).startsWith('什么是' + N(g.zh))) return null;
+        return { score: 2.7, run: () => ({ html: `<p><b>${esc(g.zh)}</b>${g.en ? ` <span class="faint small">${esc(g.en)}</span>` : ''}：${esc(g.def)}</p>`, text: `${g.zh}：${g.def}`, acts: [{ label: '术语表', url: '#/c/glossary?q=' + encodeURIComponent(g.zh) }] }) };
+      },
+      // 口味诊断：冲出来太酸、太苦……
+      (q) => {
+        const n = N(q); if (!/太酸|发酸|尖酸|太苦|苦涩|发苦|太淡|水感|寡淡|太浓|涩|没味|不好喝|怪味/.test(n)) return null;
+        const D = toArr(B.diagnosis); if (!D.length) return null;
+        const sc = x => ['酸', '苦', '涩', '淡', '水', '浓', '薄', '干'].reduce((s, k) => s + (n.includes(k) && String(x.taste).includes(k) ? 1 : 0), 0);
+        const best = D.map(x => [sc(x), x]).sort((a, b) => b[0] - a[0])[0];
+        if (!best || !best[0]) return null;
+        const x = best[1];
+        return { score: 2.8, run: () => ({ html: `<p>像是「${esc(x.taste)}」：多半是<b>${esc(x.cause)}</b>。</p><ul>${toArr(x.fix).map(f => `<li>${esc(txt(f))}</li>`).join('')}</ul><p class="small faint">一次只改一个变量，改完再冲一杯对比。</p>`, text: `${x.cause}：${toArr(x.fix).join('；')}`, acts: [{ label: '口味诊断', url: '#/c/tool/diag' }] }) };
+      },
+      // 咖啡因：今天喝了多少、睡前还剩多少
+      (q) => {
+        const n = N(q); if (!/咖啡因/.test(n) && !/还能喝(咖啡)?吗|今天喝了多少|睡前还剩|睡不着/.test(n)) return null;
+        if (!/今天|现在|体内|还能|睡前|喝了多少|多少|剩/.test(n)) return null;
+        return { score: 2.9, run: () => {
+          const now = caffeineNow(), bt = bedtime(), atBed = caffeineNow(bt.getTime()).body, hl = S.set.halfLife || 5;
+          return { html: `<p>今天记录的咖啡因约 <b>${Math.round(now.today)} mg</b>（你设置的每日上限 ${S.set.limit} mg）。现在体内约 ${Math.round(now.body)} mg；按半衰期 ${hl} 小时估算，到 ${S.set.bed || '23:00'} 还剩约 <b>${Math.round(atBed)} mg</b>。</p><p class="small faint">只统计你在应用里记录过的杯数；半衰期因人而异。</p>`,
+            text: `今天约 ${Math.round(now.today)} mg，睡前约 ${Math.round(atBed)} mg`, acts: [{ label: '咖啡因记录', url: '#/c/tool/caffeine' }] };
+        } };
+      },
+      // 我的豆子
+      (q) => {
+        const n = N(q); if (!/我的豆子|养豆|豆子.{0,4}(状态|能喝|窗口|还剩|怎么样)|还剩多少豆/.test(n)) return null;
+        return { score: 2.8, run: () => {
+          const on = S.beans.filter(b => !b.done);
+          if (!on.length) return { html: '还没有登记豆子。拍一下豆袋就能自动识别产区、处理法和烘焙日期。', text: '', acts: [{ label: '拍豆袋登记', act: 'c-scanbag' }, { label: '我的豆子', url: '#/c/mybeans' }] };
+          return { html: `<ul>${on.map(b => `<li><b>${esc(b.name)}</b>：${esc(beanStatus(b).t)}${b.left != null ? `，剩 ${fmt(b.left)} g` : ''}</li>`).join('')}</ul>`, text: on.map(b => `${b.name}：${beanStatus(b).t}`).join('；'), acts: [{ label: '我的豆子', url: '#/c/mybeans' }] };
+        } };
+      },
+    ];
+    const tools = [
+      { name: 'get_brew_method', description: '取一种咖啡冲煮法（如 V60 手冲、法压壶、爱乐压、摩卡壶、冷萃、意式浓缩）的参数（粉水比、水温、研磨、时间）、步骤、要点和常见坑。', parameters: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
+        run: a => { const m = find(MN, a.name || ''); if (!m) return { data: { error: '应用里没有这种冲煮法', available: METHODS.map(x => x.zh) } }; return { data: { name: m.zh, en: m.en, summary: m.summary, params: m.params, steps: stepTxt(m), tips: toArr(m.tips).map(txt), pitfalls: toArr(m.pitfalls).map(txt), url: '#/c/brew/' + m.id } }; } },
+      { name: 'get_coffee_drink', description: '取一款咖啡饮品（拿铁、卡布奇诺、澳白、阿芙佳朵等）的材料、做法和杯子。', parameters: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
+        run: a => { const d = find(DN, a.name || ''); if (!d) return { data: { error: '应用里没有这款饮品' } }; return { data: { name: d.zh, en: d.en, ingredients: d.ingredients, steps: toArr(d.steps).map(txt), glass: txt(d.glass), url: '#/c/d/' + d.id } }; } },
+      { name: 'get_coffee_origin', description: '取一个咖啡产国或小产区（如埃塞俄比亚、耶加雪菲、哥伦比亚、巴拿马波奎特）的概况、风味、处理法、品种、产季。', parameters: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
+        run: a => { const h = find(ON, a.name || ''); if (!h) return { data: { error: '应用里没有这个产区' } }; const o = h.o; return { data: { country: o.zh, region: h.r ? flat(h.r, 800) : '', overview: txt(o.overview).slice(0, 800), flavor: txt(o.flavor), process: txt(o.process), varieties: txt(o.varieties), harvest: txt(o.harvest), url: '#/c/origin/' + o.id } }; } },
+      { name: 'my_coffee_status', description: '用户自己的咖啡记录：今天记录的咖啡因、睡前体内估算、登记的豆子与养豆状态、最近的冲煮。', parameters: { type: 'object', properties: {} },
+        run: () => { const now = caffeineNow(), atBed = caffeineNow(bedtime().getTime()).body; return { data: { caffeine_today_mg: Math.round(now.today), caffeine_body_mg: Math.round(now.body), caffeine_at_bedtime_mg: Math.round(atBed), bedtime: S.set.bed || '23:00', half_life_h: S.set.halfLife || 5, daily_limit_mg: S.set.limit, beans: S.beans.filter(b => !b.done).map(b => ({ name: b.name, status: beanStatus(b).t, left_g: b.left })), last_brews: S.brews.slice(0, 3).map(b => ({ method: methodName(b.method), date: b.date, dose: b.dose, water: b.water })) } }; } },
+      { name: 'start_brew_timer', description: '打开某种冲煮法并开始冲煮计时（会按步骤提示注水）。', parameters: { type: 'object', properties: { method: { type: 'string', description: '冲煮法名称' } }, required: ['method'] },
+        run: a => { const m = find(MN, a.method || ''); if (!m) return { data: { error: '没有这种冲煮法' } }; return { data: '回答结束后会打开 ' + m.zh + ' 并开始计时', auto: { act: 'c-brewgo', data: { id: m.id } } }; } },
+    ];
+    return {
+      mode: 'coffee',
+      docs: () => {
+        const out = [];
+        METHODS.forEach(m => out.push({ type: 'method', typeL: '冲煮法', title: m.zh, alias: [m.en, ...(M_ALIAS[m.id] || [])].join(' '), text: [m.summary, m.principle, fmtP(m.params || {}).join('，'), ...toArr(m.tips).map(txt), ...toArr(m.pitfalls).map(txt)].filter(Boolean).join('。'), url: '#/c/brew/' + m.id }));
+        DRINKS.forEach(d => out.push({ type: 'drink', typeL: '咖啡饮品', title: d.zh, alias: d.en, text: [d.cat, toArr(d.ingredients).map(i => [i.name, i.amount, i.unit, i.note].filter(Boolean).join(' ')).join('，'), toArr(d.steps).map(txt).join('；'), txt(d.glass)].filter(Boolean).join('。'), url: '#/c/d/' + d.id }));
+        (BE.origins || []).forEach(o => {
+          out.push({ type: 'origin', typeL: '产区', title: o.zh, alias: o.en, text: [o.overview, o.flavor, o.process, o.varieties, o.harvest, o.grades].map(v => flat(v, 800)).join('。'), url: '#/c/origin/' + o.id });
+          (o.regions || []).forEach(r => out.push({ type: 'region', typeL: o.zh + '·小产区', title: r.zh, alias: r.en, text: flat(r, 800), url: '#/c/origin/' + o.id }));
+        });
+        (BE.varieties || []).forEach(v => out.push({ type: 'variety', typeL: '咖啡品种', title: v.zh, alias: v.en, text: [v.lineage, v.traits, v.flavor, v.where].filter(Boolean).join('。'), url: '#/c/beans' }));
+        (BE.processes || []).forEach(p => out.push({ type: 'process', typeL: '处理法', title: p.zh, alias: p.en, text: [toArr(p.steps).join('；'), p.flavor, p.risks, p.roast, p.where].filter(Boolean).join('。'), url: '#/c/beans' }));
+        (C.glossary || []).forEach(g => out.push({ type: 'term', typeL: '咖啡术语', title: g.zh, alias: g.en, text: g.def, url: '#/c/glossary?q=' + encodeURIComponent(g.zh) }));
+        toArr(B.diagnosis).forEach(x => out.push({ type: 'diag', typeL: '口味诊断', title: x.taste, text: `${x.cause}。${toArr(x.fix).join('；')}`, url: '#/c/tool/diag' }));
+        toArr(B.gear).forEach(g => out.push({ type: 'gear', typeL: '器具', title: g.cat, text: flat(g, 1500), url: '#/c/gear' }));
+        if (B.espresso) out.push({ type: 'espresso', typeL: '意式', title: '意式浓缩调试', alias: 'espresso 萃取 调试', text: flat(B.espresso, 4000), url: '#/c/espresso' });
+        if (K.caffeine) out.push({ type: 'caffeine', typeL: '咖啡因', title: '咖啡因与健康', alias: '咖啡因 半衰期 上限', text: flat(K.caffeine, 4000), url: '#/c/tool/caffeine' });
+        // 专题文章按二级、三级标题切成小节，链接带 ?hl= 打开后跳到该处
+        (C.articles || []).forEach(a => {
+          const secs = String(a.html || '').split(/(?=<h[23][^>]*>)/);
+          secs.forEach(sec => {
+            const h = (sec.match(/^<h[23][^>]*>([\s\S]*?)<\/h[23]>/) || [])[1];
+            const body = strip(sec.replace(/^<h[23][^>]*>[\s\S]*?<\/h[23]>/, ''));
+            if (body.length < 20) return;
+            const ht = h ? strip(h) : '';
+            out.push({ type: 'article', typeL: `专题 ${a.no}`, title: ht ? `${a.short || a.title}：${ht}` : (a.title || ''), alias: a.title, text: body.slice(0, 3000), url: `#/c/read/${a.no}${ht ? '?hl=' + encodeURIComponent(ht.slice(0, 20)) : ''}` });
+          });
+        });
+        return out;
+      },
+      pages: [
+        { names: ['咖啡', '咖啡首页', 'coffee', '咖啡板块'], url: '#/c', title: 'Coffee 首页' }, { names: ['冲煮', '冲煮法', '冲煮方法'], url: '#/c/brew', title: '冲煮' },
+        { names: ['冲煮计时', '计时器', '计时'], url: '#/c/brew?timer=1', title: '冲煮计时' }, { names: ['饮品', '咖啡饮品', '饮品配方'], url: '#/c/drinks', title: '饮品' },
+        { names: ['豆子百科', '豆子', '产区', '咖啡产区'], url: '#/c/beans', title: '豆子百科' }, { names: ['我的豆子', '豆子库存'], url: '#/c/mybeans', title: '我的豆子' },
+        { names: ['冲煮日志', '日志', '冲煮记录'], url: '#/c/logs', title: '冲煮日志' }, { names: ['意式调试', '意式'], url: '#/c/espresso', title: '意式调试' },
+        { names: ['器具', '器具图谱', '磨豆机'], url: '#/c/gear', title: '器具图谱' }, { names: ['粉水比', '粉水比计算', '粉水比计算器'], url: '#/c/tool/ratio', title: '粉水比计算器' },
+        { names: ['萃取率', '萃取率计算', 'tds'], url: '#/c/tool/ey', title: '萃取率计算器' }, { names: ['口味诊断', '诊断'], url: '#/c/tool/diag', title: '口味诊断' },
+        { names: ['咖啡因', '咖啡因记录'], url: '#/c/tool/caffeine', title: '咖啡因记录' }, { names: ['风味轮'], url: '#/c/tool/wheel', title: '风味轮' },
+        { names: ['杯测', '杯测表'], url: '#/c/tool/cupping', title: '杯测表' }, { names: ['单杯成本', '成本'], url: '#/c/tool/cost', title: '单杯成本' },
+        { names: ['咖啡百科', '知识库', '专题'], url: '#/c/wiki', title: '咖啡百科' }, { names: ['咖啡术语', '术语表'], url: '#/c/glossary', title: '术语表' },
+        { names: ['参考来源', '来源'], url: '#/c/sources', title: '参考来源' }, { names: ['故事与历史', '咖啡历史'], url: '#/c/stories', title: '故事与历史' },
+        { names: ['学习路线', '学习'], url: '#/c/learn', title: '学习路线' }, { names: ['收藏的饮品'], url: '#/c/favs', title: '收藏的饮品' },
+        { names: ['口味画像'], url: '#/c/profile', title: '口味画像' }, { names: ['供应商', '供应商通讯录'], url: '#/c/suppliers', title: '供应商通讯录' },
+        { names: ['一页速查', '速查'], url: '#/c/read/00', title: '一页速查' }, { names: ['我的（咖啡）', '咖啡我的'], url: '#/c/me', title: '我的' },
+        { names: ['拍豆袋', '识别豆袋', '扫豆袋', '豆袋识别'], act: 'c-scanbag', title: '拍豆袋识别' }, { names: ['识图查找', '咖啡识图'], act: 'c-scan', title: '识图查找' },
+      ],
+      page: (path) => {
+        let m = path.match(/^\/c\/brew\/([\w-]+)$/); if (m) { const x = METHODS.find(y => y.id === m[1]); if (x) return { kind: 'method', id: x.id, title: x.zh, info: fmtP(x.params || {}).join('，') }; }
+        m = path.match(/^\/c\/d\/([\w-]+)$/); if (m) { const x = DRINKS.find(y => y.id === m[1]); if (x) return { kind: 'drink', id: x.id, title: x.zh }; }
+        m = path.match(/^\/c\/origin\/([\w-]+)$/); if (m) { const x = (BE.origins || []).find(y => y.id === m[1]); if (x) return { kind: 'origin', id: x.id, title: x.zh + '（产区）' }; }
+        m = path.match(/^\/c\/read\/(\d{2})$/); if (m && ART[m[1]]) return { kind: 'article', title: '专题：' + ART[m[1]].title };
+        const t = { '/c': 'Coffee 首页', '/c/brew': '冲煮', '/c/drinks': '饮品', '/c/beans': '豆子百科', '/c/mybeans': '我的豆子', '/c/tool/caffeine': '咖啡因记录', '/c/tool/ratio': '粉水比计算器', '/c/wiki': '咖啡百科' }[path];
+        return t ? { kind: 'page', title: t } : null;
+      },
+      skills, tools,
+      suggest: c => {
+        const p = c.page || {};
+        if (p.kind === 'method') return [`${p.title}的参数`, '开始计时', `15克粉${p.title}要多少水`, '冲出来太酸怎么办'];
+        if (p.kind === 'drink') return [`${p.title}怎么做`, `${p.title}和拿铁有什么区别`, '打开饮品'];
+        if (p.kind === 'origin') return [`${p.title.replace('（产区）', '')}的咖啡什么风味`, '什么是日晒处理', '拍豆袋'];
+        return ['V60 怎么冲', '开始冲煮计时', '今天还能喝咖啡吗', '我的豆子状态', '什么是蜜处理', '冲出来太苦怎么办'];
+      },
+      tip: c => {
+        const h = new Date().getHours();
+        if ((c.path === '/c' || c.path === '/c/tool/caffeine') && h >= 14) {
+          const now = caffeineNow(); if (now.today > 0) { const atBed = caffeineNow(bedtime().getTime()).body; if (atBed >= 1) return { key: 'caf', text: `按半衰期 ${S.set.halfLife || 5} 小时估算，到 ${S.set.bed || '23:00'} 体内约还有 ${Math.round(atBed)} mg 咖啡因。`, ask: '今天还能喝咖啡吗', btn: '详细' }; }
+        }
+        if (c.path === '/c' || c.path === '/c/mybeans') { const b = S.beans.find(x => !x.done && /进入/.test(beanStatus(x).t)); if (b) return { key: 'bean-' + b.id, text: `「${b.name}」${beanStatus(b).t}，正是好喝的时候。`, ask: '我的豆子状态', btn: '看看' }; }
+        if (c.page && c.page.kind === 'method') return { key: 'm-' + c.page.id, text: '准备好了就开始计时，会按步骤提示注水。', ask: '开始计时', btn: '开始' };
+        return null;
+      },
+    };
+  }
 };
