@@ -328,7 +328,8 @@ ${pg}当前板块：${c.mode === 'coffee' ? 'Coffee' : c.mode === 'cocktail' ? '
   }
   function restoreFab() {
     const p = AS.pos;
-    if (!p) { Object.assign(fab.style, { left: '', top: '', right: '', bottom: '' }); return; }
+    if (!innerWidth || !innerHeight) return;   // 页面在后台、尺寸为 0 时不动
+    if (!p || !isFinite(p.x) || !isFinite(p.y)) { Object.assign(fab.style, { left: '', top: '', right: '', bottom: '' }); return; }
     placeFab(p.x * innerWidth, p.y * innerHeight);
   }
   let drag = null;
@@ -348,7 +349,7 @@ ${pg}当前板块：${c.mode === 'coffee' ? 'Coffee' : c.mode === 'cocktail' ? '
   const endDrag = e => {
     if (!drag || e.pointerId !== drag.id) return;
     const moved = drag.moved; drag = null; fab.classList.remove('dragging');
-    if (moved) { const r = fab.getBoundingClientRect(); AS.pos = { x: r.left / innerWidth, y: r.top / innerHeight }; save(); }
+    if (moved && innerWidth && innerHeight) { const r = fab.getBoundingClientRect(); AS.pos = { x: r.left / innerWidth, y: r.top / innerHeight }; save(); }
     else if (e.type === 'pointerup') openPanel();
   };
   fab.addEventListener('pointerup', endDrag);
