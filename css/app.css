@@ -464,11 +464,15 @@ img[data-img]:not(.ok) { opacity: 0; }
   .wiki-nav { grid-template-columns: repeat(3, 1fr); }
 }
 
-/* ---------------------------------------------------------------- 小松助手（js/assistant.js） */
+/* ---------------------------------------------------------------- Pine 助手（js/assistant.js） */
 .as-fab { position: fixed; right: 14px; bottom: calc(var(--tab-h) + var(--safe-b) + 14px); z-index: 40; width: 52px; height: 52px; border-radius: 50%;
   background: linear-gradient(145deg, var(--gold2), var(--gold)); color: #1d160a; box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center;
   border: 0; transition: transform .18s; touch-action: none; }
 .as-fab:active { transform: scale(.92); }
+.as-fab { cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.as-fab.dragging { transform: scale(1.08); cursor: grabbing; transition: none; box-shadow: 0 10px 30px rgba(0,0,0,.45); opacity: .92; }
+.as-tip.left { border-radius: 14px 14px 14px 4px; }
+.as-tip.top { border-radius: 4px 14px 14px 14px; } .as-tip.top:not(.left) { border-radius: 14px 4px 14px 14px; }
 .as-fab svg { width: 30px; height: 30px; }
 .as-fab .as-dot { position: absolute; top: 4px; right: 4px; width: 11px; height: 11px; border-radius: 50%; background: var(--red); border: 2px solid var(--bg); }
 .as-fab.hide, .as-tip.hide { display: none; }

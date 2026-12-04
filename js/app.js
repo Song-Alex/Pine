@@ -209,7 +209,7 @@
       const tags = inferTags(r, a);
       META.set(r.id, { a, bases, strength, tags, color: colorOf(r), ids, text, allergens: allergensOf(r), occ: occasionsOf(r, a, tags, strength) });
     }
-    // 配方有增改（我的配方）时，小松的检索索引下次用时重建
+    // 配方有增改（我的配方）时，Pine 助手的检索索引下次用时重建
     if (typeof ASSISTANT !== 'undefined' && ASSISTANT) ASSISTANT.resetIndex();
   }
   // 过敏原：按材料及原料名/自制做法文字判断（奶洗工艺也会残留乳成分）
@@ -436,7 +436,7 @@
     const smart = [['easy', '新手入门', '≤4 种材料，无需自制'], ['fresh', '清爽气泡', '高球 · 菲士 · Spritz'], ['aperitif', '餐前开胃', '低度 · 微苦 · 起泡'],
       ['dessert', '餐后甜点', '奶香 · 咖啡 · 坚果'], ['zero', '无酒精', '人人都能喝'], ['hot', '热饮', '冬日暖身']];
     return `<div class="hello"><div class="logo">${LOGO}<h1 class="serif">Pine</h1><a class="mode-switch" href="#/c">${ic('swapmode')}Coffee</a></div><p>${greet}</p></div>
-      <div class="row"><a class="search grow" href="#/search?focus=1">${ic('find')}<input placeholder="搜酒名、材料、品牌…" readonly tabindex="-1"></a>${ASSISTANT ? `<button class="icon-btn" data-act="assist" title="问小松">${ic('spark')}</button>` : ''}<button class="icon-btn" data-act="scan-cocktail" title="识图">${ic('camera')}</button></div>
+      <div class="row"><a class="search grow" href="#/search?focus=1">${ic('find')}<input placeholder="搜酒名、材料、品牌…" readonly tabindex="-1"></a>${ASSISTANT ? `<button class="icon-btn" data-act="assist" title="问 Pine">${ic('spark')}</button>` : ''}<button class="icon-btn" data-act="scan-cocktail" title="识图">${ic('camera')}</button></div>
       <div class="gap"></div>
       <div class="hero-pick" style="background:${grad(pm.color)}" data-act="open" data-id="${esc(p.id)}">
         <span class="lbl">今晚来一杯</span>
@@ -477,7 +477,7 @@
   function applyQuery(q) {
     if (!Object.keys(q).length || q.focus) return;
     Object.assign(F, newFilter());
-    // 多个值用逗号分隔（小松助手生成的链接会组合多个条件）
+    // 多个值用逗号分隔（Pine 助手生成的链接会组合多个条件）
     const L = k => (q[k] ? q[k].split(',').filter(Boolean) : []);
     L('base').forEach(x => F.base.add(x));
     L('method').forEach(x => F.method.add(x));
@@ -1373,7 +1373,7 @@
       <a href="#/lab?new=1">${ic('plus')}<span class="grow">从零创作一杯</span></a>
       <a href="#/party">${ic('party')}<span class="grow">派对批量计算</span><span>${store.party.length} 款</span></a>
       <a href="#/convert">${ic('calc')}<span class="grow">单位换算 · 酒精度计算</span></a>
-      ${ASSISTANT ? `<button data-act="assist">${ic('spark')}<span class="grow">问小松（智能助手）</span></button><button data-act="assist-set">${ic('gear')}<span class="grow">小松设置 · 接入大模型</span></button>` : ''}
+      ${ASSISTANT ? `<button data-act="assist">${ic('spark')}<span class="grow">问 Pine（智能助手）</span></button><button data-act="assist-set">${ic('gear')}<span class="grow">Pine 助手设置 · 接入大模型</span></button>` : ''}
       <button data-act="quiz">${ic('quiz')}<span class="grow">口味测试：帮我选一杯</span></button></div>
       <div class="card"><h3>设置</h3>
         <div class="row" style="justify-content:space-between;padding:6px 0"><span>外观</span><div class="seg">${[['auto', '跟随系统'], ['dark', '深色'], ['light', '浅色']].map(([k, v]) => `<button class="${store.set.theme === k ? 'on' : ''}" data-act="theme" data-v="${k}">${v}</button>`).join('')}</div></div>
@@ -1669,7 +1669,7 @@
     el.querySelector('[data-no]').onclick = () => { el.remove(); go('#/'); };
     document.body.appendChild(el);
   }
-  // ================================================================= 小松助手：调酒板块的资料、技能、工具与提示（界面与检索在 js/assistant.js）
+  // ================================================================= Pine 助手：调酒板块的资料、技能、工具与提示（界面与检索在 js/assistant.js）
   const flat = (v, max = 4000) => { const out = []; const walk = x => { if (out.join('').length > max) return; if (typeof x === 'string') out.push(x); else if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === 'object') Object.values(x).forEach(walk); }; walk(v); return out.join(' ').slice(0, max); };
   function cocktailAssist() {
     const recUrl = r => '#/r/' + encodeURIComponent(r.id);
@@ -1936,7 +1936,7 @@
         act: (name, fn) => { A[name] = fn; }, stopTimers, P, scanFlow: o => scanFlow(o), scanFile: () => SCAN_FILE, assist: p => ASSIST.push(p) });
     } catch (e) { console.error('Coffee 板块加载失败', e); }
   }
-  // 小松助手（js/assistant.js）：要用到配方索引，在 reindex() 之后初始化
+  // Pine 助手（js/assistant.js）：要用到配方索引，在 reindex() 之后初始化
   let ASSISTANT = null;
   function initAssist() {
     if (!window.PINE_ASSIST_INIT || !window.MiniSearch) return;
@@ -1947,7 +1947,7 @@
       A['assist-set'] = () => ASSISTANT.settings();
       window.PineAssist = ASSISTANT;
       A['stepmode-of'] = el => { const r = BY[el.dataset.id]; if (r) { go('#/r/' + encodeURIComponent(r.id)); setTimeout(() => stepMode(r), 300); } };
-    } catch (e) { console.error('小松助手加载失败', e); }
+    } catch (e) { console.error('Pine 助手加载失败', e); }
   }
   function registerSW() {
     if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;

@@ -35,7 +35,7 @@ window.PINE_COFFEE_INIT = api => {
     const fresh = S.beans.filter(b => !b.done).slice(0, 4);
     const pick = METHODS.length ? METHODS[(new Date().getDate()) % METHODS.length] : null;
     return `<div class="hello"><div class="logo">${coffeeLogo()}<h1 class="serif">Pine Coffee</h1><a class="mode-switch" href="#/home">${ic('swapmode')}Cocktail</a></div><p>${greet}</p></div>
-      <div class="row"><a class="search grow" href="#/c/wiki?focus=1">${ic('find')}<input placeholder="搜冲煮法、饮品、产区、术语…" readonly tabindex="-1"></a>${window.PINE_ASSIST_INIT && window.MiniSearch ? `<button class="icon-btn" data-act="assist" title="问小松">${ic('spark')}</button>` : ''}<button class="icon-btn" data-act="c-scan" title="识图">${ic('camera')}</button></div>
+      <div class="row"><a class="search grow" href="#/c/wiki?focus=1">${ic('find')}<input placeholder="搜冲煮法、饮品、产区、术语…" readonly tabindex="-1"></a>${window.PINE_ASSIST_INIT && window.MiniSearch ? `<button class="icon-btn" data-act="assist" title="问 Pine">${ic('spark')}</button>` : ''}<button class="icon-btn" data-act="c-scan" title="识图">${ic('camera')}</button></div>
       <div class="gap"></div>
       <div class="c-hero">
         ${last ? `<div class="lbl">上一杯</div><h2 class="serif">${esc(methodName(last.method))}</h2><div class="meta">${esc(last.beanName || '')} · ${fmt(last.dose || 0)}g : ${fmt(last.water || 0)}g · ${esc(last.date || '')}</div>
@@ -1000,7 +1000,7 @@ window.PINE_COFFEE_INIT = api => {
     });
   });
 
-  // ---------------------------------------------------------------- 小松助手：咖啡板块的资料、技能、工具与提示（界面与检索在 js/assistant.js）
+  // ---------------------------------------------------------------- Pine 助手：咖啡板块的资料、技能、工具与提示（界面与检索在 js/assistant.js）
   // 打开冲煮法并直接开始计时
   act('c-brewgo', el => { go('#/c/brew/' + el.dataset.id); setTimeout(() => { const b = document.querySelector('[data-act="c-timer"]'); b && b.click(); }, 400); });
   if (api.assist) api.assist(coffeeAssist());

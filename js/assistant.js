@@ -1,7 +1,7 @@
-/* 小松：Pine 的智能助手（原生 JS，无需构建）
+/* Pine 助手：Pine 的智能助手（原生 JS，无需构建）
    - 本机模式（默认，离线可用）：全文检索（BM25，中文按二元组切词）+ 指令理解。回答都取自应用里的资料并附链接，能直接打开页面、筛选、计时。
    - 大模型模式（可选）：用户填自己的 API Key（OpenAI 兼容接口或 Claude）。模型只依据本机检索到的资料和工具结果回答，并能通过工具调用操作应用。
-   - 悬浮小助手：右下角的小松按钮，按当前页面给出建议和提示。
+   - 悬浮小助手：右下角的Pine 按钮，按当前页面给出建议和提示。
    各板块（app.js 调酒、coffee-app.js 咖啡）通过 provider 提供资料、技能、工具和提示，本文件只负责检索、对话和界面。 */
 window.PINE_ASSIST_INIT = api => {
   'use strict';
@@ -31,8 +31,9 @@ window.PINE_ASSIST_INIT = api => {
     return out;
   }
   // 问句里的虚词、客套话：检索前去掉，免得“什么”“怎么”这类词把结果带偏
-  const FILLER = /请问|请|帮我|帮忙|麻烦|一下|告诉我|给我|我想知道|想知道|我想|想要|我要|可以|能不能|能否|是否|怎么样|怎么|如何|为什么|为何|什么样|什么|哪些|哪个|哪种|哪款|有没有|是不是|是啥|是|的|了|吗|呢|吧|啊|呀|和|与|跟|及|还有|一种|一款|一杯|一个|关于|介绍|讲讲|说说|聊聊|小松|你好|您好|[?？!！,，。、；;：:（）()“”"']/g;
-  const queryText = q => String(q).replace(FILLER, ' ').trim();
+  const FILLER = /请问|请|帮我|帮忙|麻烦|一下|告诉我|给我|我想知道|想知道|我想|想要|我要|可以|能不能|能否|是否|怎么样|怎么|如何|为什么|为何|什么样|什么|哪些|哪个|哪种|哪款|有没有|是不是|是啥|是|的|了|吗|呢|吧|啊|呀|和|与|跟|及|还有|一种|一款|一杯|一个|关于|介绍|讲讲|说说|聊聊|你好|您好|[?？!！,，。、；;：:（）()“”"']/g;
+  // 助手自己的名字（单独的 Pine 一词）也去掉；pineapple 这类不受影响
+  const queryText = q => String(q).replace(/(^|[^a-z])pine(?![a-z])/gi, '$1 ').replace(FILLER, ' ').trim();
   // 索引用 MiniSearch（MIT，js/minisearch.js）：BM25 打分、字段加权、英文前缀与模糊匹配；分词换成上面的中文二元组
   // 约 3000 条资料、60 万字，一次建完要一两秒：打开面板时分批异步建（不卡页面），提问前等它建好
   let IX = null, building = null;
@@ -183,7 +184,7 @@ window.PINE_ASSIST_INIT = api => {
   }
   function sysPrompt(c) {
     const pg = c.page ? `用户当前在「${c.page.title}」页面（${c.path}）${c.page.info ? '：' + c.page.info : ''}。` : `用户当前在 ${c.path}。`;
-    return `你是「小松」，Pine 应用里的智能伙伴。Pine 是一个离线可用的手机应用，有两个板块：Cocktail（鸡尾酒配方、吧台、基酒百科）和 Coffee（冲煮、饮品、豆子、咖啡知识）。
+    return `你是「Pine」，Pine 应用里的智能伙伴。Pine 是一个离线可用的手机应用，有两个板块：Cocktail（鸡尾酒配方、吧台、基酒百科）和 Coffee（冲煮、饮品、豆子、咖啡知识）。
 规则：
 1. 事实只能来自【参考资料】和工具返回的结果。资料里没有的，直接说“应用资料里没有找到”，不要编造配方、用量、数字、年份、品牌或健康结论。
 2. 用中文回答，简洁，先给结论；可以用简单 Markdown（**加粗**、列表）。
@@ -308,10 +309,54 @@ ${pg}当前板块：${c.mode === 'coffee' ? 'Coffee' : c.mode === 'cocktail' ? '
   const SPARK = '<path d="M12 3c.5 3.5 2.5 5.5 6 6-3.5.5-5.5 2.5-6 6-.5-3.5-2.5-5.5-6-6 3.5-.5 5.5-2.5 6-6z"/><path d="M19 15c.2 1.3.9 2 2.2 2.2-1.3.2-2 .9-2.2 2.2-.2-1.3-.9-2-2.2-2.2 1.3-.2 2-.9 2.2-2.2z"/>';
   const PINE_FACE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l5 6h-2.5l4 5h-3l3.5 5h-14l3.5-5h-3l4-5H7z"/><path d="M12 18.5v3"/><circle cx="10" cy="12.5" r=".6" fill="currentColor"/><circle cx="14" cy="12.5" r=".6" fill="currentColor"/></svg>`;
   const fab = document.createElement('button');
-  fab.className = 'as-fab hide'; fab.title = '问小松'; fab.setAttribute('aria-label', '打开小松助手'); fab.innerHTML = PINE_FACE;
-  fab.onclick = () => openPanel();
+  fab.className = 'as-fab hide'; fab.title = '问 Pine'; fab.setAttribute('aria-label', '打开 Pine 助手'); fab.innerHTML = PINE_FACE;
   const tip = document.createElement('div'); tip.className = 'as-tip hide';
   document.body.append(fab, tip);
+
+  // ---------------------------------------------------------------- 悬浮按钮可拖动：按住拖到任意位置，松手后留在那里（位置按屏幕比例记住，转屏也不跑出屏幕）
+  const SZ = 52, M = 6;
+  const bounds = () => {
+    // 下边界停在底部标签栏上方，免得挡住导航
+    const tabs = document.getElementById('tabs'), tb = tabs && !tabs.classList.contains('hide') ? tabs.getBoundingClientRect().top : innerHeight;
+    return { minX: M, minY: M, maxX: innerWidth - SZ - M, maxY: Math.min(innerHeight, tb) - SZ - M };
+  };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  function placeFab(x, y) {
+    const b = bounds(); x = clamp(x, b.minX, b.maxX); y = clamp(y, b.minY, b.maxY);
+    Object.assign(fab.style, { left: x + 'px', top: y + 'px', right: 'auto', bottom: 'auto' });
+    return { x, y };
+  }
+  function restoreFab() {
+    const p = AS.pos;
+    if (!p) { Object.assign(fab.style, { left: '', top: '', right: '', bottom: '' }); return; }
+    placeFab(p.x * innerWidth, p.y * innerHeight);
+  }
+  let drag = null;
+  fab.addEventListener('pointerdown', e => {
+    if (e.button > 0) return;
+    const r = fab.getBoundingClientRect();
+    drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: e.clientX - r.left, oy: e.clientY - r.top, moved: false };
+    fab.setPointerCapture(e.pointerId);
+  });
+  fab.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    // 移动超过 6px 才算拖动，轻点仍是打开
+    if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 6) return;
+    if (!drag.moved) { drag.moved = true; fab.classList.add('dragging'); hideTip(); }
+    placeFab(e.clientX - drag.ox, e.clientY - drag.oy);
+  });
+  const endDrag = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const moved = drag.moved; drag = null; fab.classList.remove('dragging');
+    if (moved) { const r = fab.getBoundingClientRect(); AS.pos = { x: r.left / innerWidth, y: r.top / innerHeight }; save(); }
+    else if (e.type === 'pointerup') openPanel();
+  };
+  fab.addEventListener('pointerup', endDrag);
+  fab.addEventListener('pointercancel', endDrag);
+  // 键盘用户：回车/空格打开
+  fab.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPanel(); } });
+  window.addEventListener('resize', restoreFab);
+  restoreFab();
   let panel = null, mask = null, busy = null;
   function renderMsg(m) {
     const el = document.createElement('div'); el.className = 'as-msg ' + (m.role === 'u' ? 'u' : 'a');
@@ -326,7 +371,7 @@ ${pg}当前板块：${c.mode === 'coffee' ? 'Coffee' : c.mode === 'cocktail' ? '
   }
   function hello() {
     const c = ctx();
-    return `<p>你好，我是小松 🌲 可以帮你：</p><ul><li>找酒、找冲煮法：“推荐一杯不太甜的金酒鸡尾酒”</li><li>看配方和做法：“莫吉托怎么做”“V60 怎么冲”</li><li>查知识：“什么是蜜处理”“金巴利可以用什么代替”</li><li>打开页面：“打开吧台”“开始冲煮计时”</li></ul><p class="faint small">${aiReady() ? `已连接大模型（${esc(aiConf().name)}），回答只依据应用里的资料。` : '现在是本机模式：离线可用，回答都来自应用里的资料。'}${c.page ? `当前页面：${esc(c.page.title)}。` : ''}</p>`;
+    return `<p>你好，我是 Pine 🌲 可以帮你：</p><ul><li>找酒、找冲煮法：“推荐一杯不太甜的金酒鸡尾酒”</li><li>看配方和做法：“莫吉托怎么做”“V60 怎么冲”</li><li>查知识：“什么是蜜处理”“金巴利可以用什么代替”</li><li>打开页面：“打开吧台”“开始冲煮计时”</li></ul><p class="faint small">按住右下角的 Pine 按钮可以把它拖到任意位置。</p><p class="faint small">${aiReady() ? `已连接大模型（${esc(aiConf().name)}），回答只依据应用里的资料。` : '现在是本机模式：离线可用，回答都来自应用里的资料。'}${c.page ? `当前页面：${esc(c.page.title)}。` : ''}</p>`;
   }
   function drawSug() { const c = ctx(); $('.as-sug', panel).innerHTML = suggest(c).map(s => `<button class="chip sm" data-ask="${esc(s)}">${esc(s)}</button>`).join(''); }
   function openPanel(ask) {
@@ -335,7 +380,7 @@ ${pg}当前板块：${c.mode === 'coffee' ? 'Coffee' : c.mode === 'cocktail' ? '
       // 遮罩用自己的类名：应用切页时会清掉所有 .sheet-mask
       mask = document.createElement('div'); mask.className = 'as-mask'; mask.onclick = closePanel;
       panel = document.createElement('div'); panel.className = 'as-panel';
-      panel.innerHTML = `<div class="as-head"><span class="as-av">${PINE_FACE}</span><div class="grow"><b>小松</b><span id="asSub"></span></div>
+      panel.innerHTML = `<div class="as-head"><span class="as-av">${PINE_FACE}</span><div class="grow"><b>Pine</b><span id="asSub"></span></div>
         <button class="icon-btn" data-as="set" title="助手设置">${ic('gear')}</button><button class="icon-btn" data-as="clear" title="清空对话">${ic('trash')}</button><button class="icon-btn" data-as="close" title="关闭">${ic('close')}</button></div>
         <div class="as-log" aria-live="polite"></div><div class="as-sug"></div>
         <form class="as-in"><textarea rows="1" placeholder="问我，或者说“打开吧台”…" enterkeyhint="send" aria-label="输入问题"></textarea><button class="btn primary" type="submit">发送</button></form>`;
@@ -410,9 +455,10 @@ ${pg}当前板块：${c.mode === 'coffee' ? 'Coffee' : c.mode === 'cocktail' ? '
   // ---------------------------------------------------------------- 助手设置
   function settings() {
     const a = aiGet();
-    const s = api.sheet(`<h3>小松设置</h3>
+    const s = api.sheet(`<h3>Pine 助手设置</h3>
       <label class="row" style="justify-content:space-between;padding:6px 0"><span>显示悬浮按钮</span><input type="checkbox" id="asFab" ${AS.fab ? 'checked' : ''}></label>
       <label class="row" style="justify-content:space-between;padding:6px 0"><span>按页面给出小提示</span><input type="checkbox" id="asTips" ${AS.tips ? 'checked' : ''}></label>
+      <div class="row" style="justify-content:space-between;padding:6px 0"><span>悬浮按钮位置 <span class="faint small">按住按钮可拖到任意位置</span></span><button class="btn sm" id="asPos" ${AS.pos ? '' : 'disabled'}>恢复默认</button></div>
       <div class="fgroup"><h4>接入大模型（可选）</h4>
         <p class="faint small" style="margin:0 0 8px">默认用本机资料回答，离线可用、不联网。接入后回答更自然，能理解更复杂的问题，但需要联网和你自己的 API Key（费用由服务商按用量收取）。
         开启后，你的问题、当前页面名称和检索到的资料片段会发送给所选服务商；Key 只保存在这台设备的浏览器里，不会写进备份文件。</p>
@@ -426,6 +472,7 @@ ${pg}当前板块：${c.mode === 'coffee' ? 'Coffee' : c.mode === 'cocktail' ? '
       <div class="sheet-foot"><button class="btn primary grow" id="asSave">保存</button></div>`);
     const ph = () => { const p = PRESETS[$('#aiProv', s).value] || PRESETS.custom; $('#aiBase', s).placeholder = p.base || 'https://…/v1'; $('#aiModel', s).placeholder = p.model || '填写模型名'; };
     $('#aiProv', s).onchange = ph; ph();
+    $('#asPos', s).onclick = e => { AS.pos = null; save(); restoreFab(); e.target.disabled = true; toast('已恢复到右下角'); };
     const read = () => ({ on: $('#aiOn', s).checked, provider: $('#aiProv', s).value, base: $('#aiBase', s).value.trim(), model: $('#aiModel', s).value.trim(), key: $('#aiKey', s).value.trim() });
     $('#aiDel', s).onclick = () => { $('#aiKey', s).value = ''; $('#aiOn', s).checked = false; };
     $('#aiTest', s).onclick = async () => {
@@ -450,6 +497,13 @@ ${pg}当前板块：${c.mode === 'coffee' ? 'Coffee' : c.mode === 'cocktail' ? '
   let tipT = 0, lastTip = 0;
   const seenTips = new Set();
   function hideTip() { tip.classList.add('hide'); }
+  // 提示气泡跟着按钮：按钮在右半边时气泡在它左侧，在左半边时在右侧；按钮靠顶部时气泡往下对齐
+  function placeTip() {
+    const r = fab.getBoundingClientRect(), right = r.left + r.width / 2 > innerWidth / 2, low = r.top > 140;
+    Object.assign(tip.style, right ? { right: (innerWidth - r.left + 8) + 'px', left: 'auto' } : { left: (r.right + 8) + 'px', right: 'auto' },
+      low ? { bottom: (innerHeight - r.bottom + 4) + 'px', top: 'auto' } : { top: (r.top + 4) + 'px', bottom: 'auto' });
+    tip.classList.toggle('left', !right); tip.classList.toggle('top', !low);
+  }
   function maybeTip() {
     clearTimeout(tipT); hideTip();
     if (!AS.tips || !AS.fab) return;
@@ -460,8 +514,9 @@ ${pg}当前板块：${c.mode === 'coffee' ? 'Coffee' : c.mode === 'cocktail' ? '
       for (const p of providers) if (p.mode === c.mode && p.tip) { try { t = p.tip(c); } catch (e) { } if (t) break; }
       if (!t || seenTips.has(t.key || t.text)) return;
       seenTips.add(t.key || t.text); lastTip = Date.now();
-      tip.innerHTML = `${esc(t.text)}${t.ask ? `<button data-ask="${esc(t.ask)}">${esc(t.btn || '问问小松')}</button>` : ''}<button data-x aria-label="关闭提示">×</button>`;
+      tip.innerHTML = `${esc(t.text)}${t.ask ? `<button data-ask="${esc(t.ask)}">${esc(t.btn || '问问 Pine')}</button>` : ''}<button data-x aria-label="关闭提示">×</button>`;
       tip.classList.remove('hide');
+      placeTip();
       setTimeout(hideTip, 12000);
     }, 1400);
   }
