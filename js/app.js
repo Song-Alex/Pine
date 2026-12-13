@@ -356,8 +356,9 @@
   function card(r, extra = '') {
     const m = M(r);
     const ings = uniq(r.ings.filter(x => !['herb', 'fruit', 'other'].includes((ING[x.i] || {}).cat) || x.unit === 'ml').map(x => ingName(x.i))).slice(0, 5).join(' · ');
+    const pt = photosOf(r.id)[0];
     return `<a class="rc" href="#/r/${encodeURIComponent(r.id)}">
-      <div class="sw" style="background:${grad(m.color)}"></div>
+      <div class="sw" style="background:${grad(m.color)}">${pt ? `<img class="sw-img" src="${esc(pt.t || pt.f)}" loading="lazy" decoding="async" alt="">` : ''}</div>
       <div class="grow"><div class="t"><b>${esc(r.zh)}</b><i>${esc(r.en || '')}</i></div>
       <div class="ings">${esc(ings)}</div>
       <div class="tags">${r.src !== 'classic' ? `<span class="tag gold">${r.src === 'mine' ? '我的' : '特调'}</span>` : ''}${(r.methods || []).slice(0, 2).map(x => `<span class="tag pine">${METHOD_EN[x] || x}</span>`).join('')}${tagsHtml(m.tags, 2)}</div>${extra}</div>
@@ -703,12 +704,18 @@
     const parent = r.parent && BY[r.parent];
     const related = (r.related || []).map(v => BY[v]).filter(Boolean);
     const sim = similar(r);
-    return `<div class="detail-hero" style="background:${grad(m.color)}">
+    // 有照片时，头图换成可横向滑动的照片轮播（照片与署名见 js/photos.js）
+    const ph = photosOf(id);
+    if (ph.length) after(() => bindGallery(id));
+    return `<div class="detail-hero${ph.length ? ' ph-hero' : ''}" style="background:${grad(m.color)}">
+        ${ph.length ? `<div class="ph-track" id="phTrack">${ph.map((p, i) => `<img src="${esc(p.f)}" ${i ? 'loading="lazy"' : 'fetchpriority="high"'} decoding="async" alt="${esc(r.zh)} 照片 ${i + 1}" data-act="ph-view" data-id="${esc(id)}" data-i="${i}" width="${p.w || 1000}" height="${p.h || 750}">`).join('')}</div><div class="ph-shade"></div>` : ''}
         <div class="bar"><button data-act="back">${ic('back')}</button>
         <div class="row"><button data-act="share">${ic('share')}</button><button data-act="fav" data-id="${esc(id)}" style="color:${fav ? '#ff8b7a' : '#fff'}">${ic(fav ? 'heartf' : 'heart')}</button></div></div>
-        ${glassSvg(r.glass, 'rgba(255,255,255,.32)')}
+        ${ph.length ? '' : glassSvg(r.glass, 'rgba(255,255,255,.32)')}
         <div class="ttl"><span class="src">${esc(SRC_L[r.src] || '')}</span>
-        <h1 class="serif">${esc(r.zh)}</h1><div class="en">${esc(r.en || '')}</div></div></div>
+        <h1 class="serif">${esc(r.zh)}</h1><div class="en">${esc(r.en || '')}</div>
+        ${ph.length > 1 ? `<div class="ph-dots">${ph.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>` : ''}</div></div>
+      ${ph.length ? `<p class="ph-credit" id="phCredit">${photoCredit(ph[0], 0, ph.length)}</p>` : ''}
       <div class="stats">
         <div class="stat"><b>${m.a.abv < 0.5 ? '0' : fmt(m.a.abv)}%</b><span>${m.a.abvSrc}酒精度</span></div>
         <div class="stat"><b>${(r.methods || []).map(x => METHOD_EN[x]).join('+') || '—'}</b><span>调制方法</span></div>
@@ -763,6 +770,33 @@
     const row = (l, v, max, cls) => `<span>${l}</span><div class="meter ${cls}"><i style="width:${Math.min(100, v / max * 100)}%"></i></div><span class="faint">${Math.round(Math.min(100, v / max * 100))}</span>`;
     return `<div class="prof">${row('甜', a.sweet, 32, '')}${row('酸', a.sour, 32, 'sour')}${row('苦', a.bitter, 22, 'bitter')}${row('烈', a.abv, 40, 'strong')}</div>
       <p class="faint" style="margin:8px 0 0">按材料估算：单杯约 ${Math.round(a.vol * (1 + a.dil))}ml（含化水），纯酒精约 ${fmt(a.alc * 0.789)}g，约 ${fmt(a.alc * 0.789 / 10)} 个标准饮酒单位（10g/单位），热量约 ${Math.round(kcal(a))} 千卡。</p>`;
+  }
+  // ---------------------------------------------------------------- 酒款照片（js/photos.js：{ 配方 id: [{ f 大图, t 缩略图, w, h, by 作者, lic 许可, lu 许可链接, src 原图页面, ai 是否 AI 示意图 }] }）
+  const photosOf = id => ((window.PINE_PHOTOS || {})[id] || []);
+  function photoCredit(p, i, n) {
+    const who = p.ai ? 'AI 生成示意图（按配方的杯型、颜色、装饰生成并人工核对，非实拍）' : `照片：${esc(p.by || '佚名')} · ${p.lu ? `<a href="${esc(p.lu)}" target="_blank" rel="noopener noreferrer">${esc(p.lic)}</a>` : esc(p.lic || '')}${p.src ? ` · <a href="${esc(p.src)}" target="_blank" rel="noopener noreferrer">维基共享资源</a>` : ''}`;
+    return `${n > 1 ? `${i + 1}/${n} · ` : ''}${who}`;
+  }
+  function bindGallery(id) {
+    const tr = $('#phTrack'); if (!tr) return;
+    const ph = photosOf(id), dots = $$('.ph-dots i');
+    let cur = 0;
+    tr.onscroll = () => {
+      const i = Math.round(tr.scrollLeft / Math.max(1, tr.clientWidth));
+      if (i === cur || !ph[i]) return; cur = i;
+      dots.forEach((d, k) => d.classList.toggle('on', k === i));
+      const c = $('#phCredit'); if (c) c.innerHTML = photoCredit(ph[i], i, ph.length);
+    };
+  }
+  // 全屏看图：可左右滑；切页面（含返回键）时和其他全屏层一起关掉
+  function photoView(el) {
+    const id = el.dataset.id, ph = photosOf(id), start = +el.dataset.i || 0; if (!ph.length) return;
+    const lb = document.createElement('div'); lb.className = 'stepmode ph-lb';
+    lb.innerHTML = `<button class="ph-x" data-x="close" aria-label="关闭">${ic('close')}</button><div class="ph-lb-track">${ph.map((p, i) => `<figure><img src="${esc(p.f)}" alt="照片 ${i + 1}" ${Math.abs(i - start) > 1 ? 'loading="lazy"' : ''}><figcaption>${photoCredit(p, i, ph.length)}</figcaption></figure>`).join('')}</div>`;
+    lb._close = () => lb.remove();
+    lb.onclick = e => { if (e.target.closest('[data-x]') || e.target === lb) lb.remove(); };
+    document.body.appendChild(lb);
+    const t = lb.querySelector('.ph-lb-track'); requestAnimationFrame(() => { t.scrollLeft = start * t.clientWidth; });
   }
   function similar(r) {
     const m = M(r), skip = new Set([r.id, ...(r.versions || [])]);
@@ -1603,6 +1637,7 @@
     stepmode: () => { const id = location.hash.split('/r/')[1]; BY[decodeURIComponent(id)] && stepMode(BY[decodeURIComponent(id)]); },
     lab: el => { closeSheet(); go(`#/lab?from=${encodeURIComponent(el.dataset.id)}${el.dataset.edit ? '&edit=1' : ''}`); },
     ing: el => ingSheet(el.dataset.id),
+    'ph-view': photoView,
     swaps: el => { const id = decodeURIComponent(location.hash.split('/r/')[1]); swapSheet(BY[id], +el.dataset.k); },
     close: () => closeSheet(),
     share: () => sheet(`<h3>分享</h3><div class="row wrap"><button class="btn primary" data-act="share-card">${ic('image')}生成图片卡片</button><button class="btn" data-act="share-text">${ic('share')}发送文字配方</button></div>

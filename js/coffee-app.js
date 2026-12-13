@@ -24,7 +24,7 @@ window.PINE_COFFEE_INIT = api => {
 
   // ---------------------------------------------------------------- 首页
   const TOOLS = [
-    ['timer', '冲煮计时', '#/c/brew?timer=1', 'clock'], ['ratio', '粉水比', '#/c/tool/ratio', 'calc'], ['ey', '萃取率', '#/c/tool/ey', 'flask'],
+    ['plan', '手冲方案', '#/c/plan', 'drip'], ['timer', '冲煮计时', '#/c/brew?timer=1', 'clock'], ['ratio', '粉水比', '#/c/tool/ratio', 'calc'], ['ey', '萃取率', '#/c/tool/ey', 'flask'],
     ['diag', '口味诊断', '#/c/tool/diag', 'quiz'], ['caf', '咖啡因', '#/c/tool/caffeine', 'heart'], ['cup', '杯测表', '#/c/tool/cupping', 'star'],
     ['wheel', '风味轮', '#/c/tool/wheel', 'globe'], ['gloss', '术语表', '#/c/glossary', 'book'], ['cost', '单杯成本', '#/c/tool/cost', 'cart'],
   ];
@@ -63,6 +63,7 @@ window.PINE_COFFEE_INIT = api => {
     const cats = uniq(METHODS.map(m => m.cat || '其他'));
     if (q.timer) after(() => toast('选一种冲煮法，进入后点“开始冲煮”'));
     return topbar('冲煮', false) + `<p class="muted" style="margin-top:-6px">${METHODS.length} 种冲煮法：标准配方、分段步骤、计时器，冲完一键记录。</p>
+      ${window.PINE_BREWPLAN ? `<a class="card bar-cta" href="#/c/plan" style="color:inherit;margin-bottom:10px"><div class="num">${ic('drip')}</div><div class="grow"><b>手冲方案（热饮 / 冰饮）</b><div class="faint">选豆子、研磨、粉水比、冰、分段注水，实时估算浓度和风味走向</div></div><span class="muted">›</span></a>` : ''}
       <div class="row wrap" style="margin-bottom:6px"><a class="btn sm" href="#/c/tool/ratio">${ic('calc')}粉水比</a><a class="btn sm" href="#/c/tool/ey">${ic('flask')}萃取率</a><a class="btn sm" href="#/c/tool/diag">${ic('quiz')}口味诊断</a><a class="btn sm" href="#/c/espresso">意式调试</a></div>
       ${cats.map(c => `<div class="sec-title"><h2>${esc(c)}</h2></div><div class="list">${METHODS.filter(m => (m.cat || '其他') === c).map(m => { const p = m.params || {}; return `<a class="rc" href="#/c/brew/${esc(m.id)}">
         <div class="sw c-sw">${ic(m.cat === '压力' ? 'flask' : m.cat === '浸泡' ? 'cup' : 'drip')}</div>
@@ -134,8 +135,13 @@ window.PINE_COFFEE_INIT = api => {
   act('c-timer', () => {
     const m = METHODS.find(x => x.id === BREW.id); if (!m) return;
     // 资料里大部分分段没有开始秒数：带 t 的段落到点自动切换，其余用“下一段”手动推进
-    const steps = scaledSteps(m);
-    const tsec = toArr((m.params || {}).timeSec).map(Number).filter(Boolean);
+    startTimer({ title: m.zh, steps: scaledSteps(m), timeSec: toArr((m.params || {}).timeSec).map(Number).filter(Boolean),
+      onDone: secs => logSheet({ method: BREW.id, dose: BREW.dose, water: Math.round(BREW.dose * BREW.ratio), ratio: BREW.ratio, time: secs, beanId: BREW.beanId }) });
+  });
+  // 通用冲煮计时：steps = [{ t 开始秒数（可省）, do 文字, pourTo 累计水量 g, note }]；手冲方案（js/brewplan.js）也用它
+  function startTimer({ title, steps, timeSec = [], onDone }) {
+    const m = { zh: title };
+    const tsec = timeSec;
     const total = Math.max(...steps.filter(s => s.t != null).map(s => s.t + 30), ...tsec, 60);
     const el = document.createElement('div'); el.className = 'stepmode c-timer';
     document.body.appendChild(el);
@@ -167,12 +173,14 @@ window.PINE_COFFEE_INIT = api => {
       if (x === 'go') { if (running) { elapsed = cur(); running = false; clearInterval(tick); } else { t0 = Date.now(); running = true; tick = setInterval(draw, 250); } draw(); }
       if (x === 'reset') { running = false; elapsed = 0; lastIdx = -1; idx = -1; clearInterval(tick); draw(); }
       if (x === 'next' && idx < steps.length - 1) { idx++; draw(); }
-      if (x === 'done') { const secs = Math.round(cur()); stop(); el.remove(); logSheet({ method: BREW.id, dose: BREW.dose, water: Math.round(BREW.dose * BREW.ratio), ratio: BREW.ratio, time: secs, beanId: BREW.beanId }); }
+      if (x === 'done') { const secs = Math.round(cur()); stop(); el.remove(); onDone && onDone(secs); }
     };
     draw();
-  });
+  }
 
   // ---------------------------------------------------------------- 冲煮日志
+  // 反馈的五项口感：键、名称、1 分含义、5 分含义
+  const TASTE_K = [['acid', '酸质', '弱', '强'], ['sweet', '甜感', '弱', '强'], ['bitter', '苦涩', '无', '重'], ['body', '醇厚', '薄', '厚'], ['strength', '浓淡', '淡', '浓']];
   act('c-log', el => logSheet({ method: el.dataset.method || (BREW && BREW.id), dose: BREW && BREW.dose, water: BREW && Math.round(BREW.dose * BREW.ratio), ratio: BREW && BREW.ratio, beanId: BREW && BREW.beanId }));
   function logSheet(v, editId) {
     const ex = editId ? S.brews.find(x => x.id === editId) : null;
@@ -192,11 +200,17 @@ window.PINE_COFFEE_INIT = api => {
         <label class="span2">风味<input class="txt" name="flavor" value="${esc(v.flavor || '')}" placeholder="如 柑橘、红茶、焦糖（可用风味轮挑）"></label>
         <label class="span2">下次调整<input class="txt" name="next" value="${esc(v.next || '')}" placeholder="如 研磨细一格"></label>
       </div>
+      <div class="fgroup" style="margin-top:10px"><h4>这一杯的反馈 <small>用来校准你的研磨刻度、积累自己的数据</small></h4>
+        ${v.plan ? `<p class="small faint" style="margin:0 0 6px">${esc(v.plan.summary || '')}</p>` : ''}
+        <div class="row wrap" style="gap:6px;margin-bottom:6px"><span class="small" style="min-width:44px">流速</span>${[['fast', '偏快'], ['ok', '正常'], ['slow', '偏慢']].map(([k, l]) => `<button type="button" class="chip sm ${v.flow === k ? 'on' : ''}" data-flow="${k}">${l}</button>`).join('')}</div>
+        ${TASTE_K.map(([k, l, lo, hi]) => `<div class="row" style="gap:6px;margin-bottom:4px;align-items:center"><span class="small" style="min-width:44px">${l}</span><span class="faint small">${lo}</span>${[1, 2, 3, 4, 5].map(n => `<button type="button" class="chip sm ${(v.taste || {})[k] === n ? 'on' : ''}" data-tk="${k}" data-tv="${n}" style="min-width:30px;justify-content:center">${n}</button>`).join('')}<span class="faint small">${hi}</span></div>`).join('')}
+      </div>
       <div class="row" style="justify-content:space-between;margin:10px 0"><div class="stars row">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-star="${n}" class="${n <= v.rating ? 'on' : ''}">★</button>`).join('')}</div>
         <button type="button" class="bottle-photo sm" data-lphoto>${v.photo ? `<img data-img="${v.photo}" alt="">` : ic('camera')}</button></div>
       <p class="small" id="lgEy" style="color:var(--gold2)"></p>
       <div class="sheet-foot">${ex ? `<button class="btn" data-del>${ic('trash')}</button><button class="btn" data-sharecard>${ic('image')}卡片</button>` : ''}<button class="btn primary grow" data-save>保存</button></div>`);
-    let rating = v.rating, pendingPhoto = null;
+    let rating = v.rating, pendingPhoto = null, flow = v.flow || '';
+    const taste = Object.assign({}, v.taste || {});
     V && V.img.hydrate(s);
     const f = n => s.querySelector(`[name=${n}]`);
     const ey = () => { const t = num(f('tds').value), w = num(f('water').value), d = num(f('dose').value); $('#lgEy', s).textContent = t && w && d ? `萃取率 EY ≈ ${fmt(t * w / d)}%（${f('method').value === 'espresso' || (d && w / d < 4) ? '这里的“水量”请填液重' : '手冲请填液重更准确'}）` : ''; };
@@ -211,9 +225,13 @@ window.PINE_COFFEE_INIT = api => {
       }
       if (e.target.closest('[data-lphoto]')) { const file = await V.pick({}); if (file) { pendingPhoto = file; $('[data-lphoto]', s).innerHTML = `<img src="${URL.createObjectURL(file)}" alt="">`; } return; }
       const st = e.target.closest('[data-star]'); if (st) { rating = +st.dataset.star; $$('[data-star]', s).forEach(b => b.classList.toggle('on', +b.dataset.star <= rating)); }
+      const fl = e.target.closest('[data-flow]'); if (fl) { flow = flow === fl.dataset.flow ? '' : fl.dataset.flow; $$('[data-flow]', s).forEach(b => b.classList.toggle('on', b.dataset.flow === flow)); }
+      const tk = e.target.closest('[data-tk]'); if (tk) { const k = tk.dataset.tk, n = +tk.dataset.tv; taste[k] = taste[k] === n ? undefined : n; $$(`[data-tk="${k}"]`, s).forEach(b => b.classList.toggle('on', +b.dataset.tv === taste[k])); }
       if (e.target.closest('[data-del]')) { if (!confirm('删除这条记录？')) return; S.brews = S.brews.filter(x => x.id !== editId); save(); closeSheet(); render(); }
       if (e.target.closest('[data-save]')) {
-        const o = { id: ex ? ex.id : uid(), rating, photo: ex ? ex.photo : '' };
+        const o = { id: ex ? ex.id : uid(), rating, photo: ex ? ex.photo : '', flow, taste: Object.fromEntries(Object.entries(taste).filter(([, x]) => x)) };
+        // 从手冲方案来的记录：带上完整方案（磨豆机、刻度、器具、冰、分段），供校准和“我的冲煮数据”使用
+        if (v.plan) o.plan = v.plan;
         if (pendingPhoto) { const blob = await V.compress(pendingPhoto, 900); const pid = 'brew-' + o.id + '-' + Date.now().toString(36); await V.img.put(pid, blob); if (o.photo) V.img.del(o.photo); o.photo = pid; }
         ['method', 'date', 'beanId', 'grind', 'flavor', 'next'].forEach(n => o[n] = f(n).value.trim());
         ['dose', 'water', 'temp', 'time', 'tds'].forEach(n => o[n] = num(f(n).value));
@@ -397,7 +415,7 @@ window.PINE_COFFEE_INIT = api => {
       <label class="span2">风味描述 / 笔记<input class="txt" name="notes" value="${esc(v.notes || '')}"></label>
       <label class="row span2" style="gap:8px"><input type="checkbox" name="frozen" ${v.frozen ? 'checked' : ''}> 冷冻保存中</label>
       <label class="row span2" style="gap:8px"><input type="checkbox" name="done" ${v.done ? 'checked' : ''}> 已喝完</label></div>
-      <div class="sheet-foot">${ex ? `<button class="btn" data-del>${ic('trash')}</button><a class="btn" href="#/c/brew?bean=${ex.id}" data-act="close">去冲</a>` : ''}<button class="btn" data-code>${ic('scan')}</button><button class="btn primary grow" data-save>保存</button></div>`);
+      <div class="sheet-foot">${ex ? `<button class="btn" data-del>${ic('trash')}</button><a class="btn" href="#/c/plan?bean=${ex.id}" data-act="close">去冲</a>` : ''}<button class="btn" data-code>${ic('scan')}</button><button class="btn primary grow" data-save>保存</button></div>`);
     V && V.img.hydrate(s);
     const f = n => s.querySelector(`[name=${n}]`);
     s.addEventListener('click', async e => {
@@ -1204,5 +1222,11 @@ window.PINE_COFFEE_INIT = api => {
         return null;
       },
     };
+  }
+
+  // ---------------------------------------------------------------- 手冲方案（js/brewplan.js）
+  if (window.PINE_BREWPLAN) {
+    try { window.PINE_BREWPLAN({ route, act, esc, ic, $, $$, sheet, closeSheet, toast, save, go, render, after, topbar, S, METHODS, beanStatus, startTimer, logSheet, fmt, fmtSec, num, uid, KB: B.extraction || {} }); }
+    catch (e) { console.error('手冲方案加载失败', e); }
   }
 };
