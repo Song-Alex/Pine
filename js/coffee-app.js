@@ -158,6 +158,7 @@ window.PINE_COFFEE_INIT = api => {
         <div class="ctrl"><button class="btn" data-x="reset">重置</button><button class="btn primary" data-x="go">${running ? '暂停' : t > 0 ? '继续' : '开始'}</button><button class="btn" data-x="done">完成</button></div>`;
     };
     const stop = () => { clearInterval(tick); tick = null; try { wake && wake.release(); } catch (e) { } wake = null; try { speechSynthesis.cancel(); } catch (e) { } };
+    el._close = () => { stop(); el.remove(); };   // 切换页面时由 app.js 的 hashchange 调用
     el.onclick = e => {
       const b = e.target.closest('[data-x]'); if (!b) return;
       const x = b.dataset.x;

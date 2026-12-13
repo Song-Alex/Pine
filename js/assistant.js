@@ -46,7 +46,7 @@ window.PINE_ASSIST_INIT = api => {
   }
   function build() {
     if (IX) return Promise.resolve(IX);
-    return building || (building = (async () => { const p = prep(); await p.ms.addAllAsync(p.rows, { chunkSize: 60 }); IX = { docs: p.docs, ms: p.ms }; building = null; return IX; })());
+    return building || (building = (async () => { const p = prep(); await p.ms.addAllAsync(p.rows, { chunkSize: 25 }); IX = { docs: p.docs, ms: p.ms }; building = null; return IX; })());
   }
   function index() {
     if (IX) return IX;
@@ -359,7 +359,7 @@ ${pg}当前板块：${c.mode === 'coffee' ? 'Coffee' : c.mode === 'cocktail' ? '
   fab.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPanel(); } });
   window.addEventListener('resize', restoreFab);
   restoreFab();
-  let panel = null, mask = null, busy = null;
+  let panel = null, mask = null, busy = null, isOpen = false;
   function renderMsg(m) {
     const el = document.createElement('div'); el.className = 'as-msg ' + (m.role === 'u' ? 'u' : 'a');
     el.innerHTML = m.role === 'u' ? esc(m.text) : (m.html || md(m.text)) + (m.ui ? m.ui : '') + (m.acts && m.acts.length ? `<div class="as-acts">${m.acts.map(a => a.url ? `<a class="btn sm" href="${esc(a.url)}">${esc(a.label)}</a>` : a.ask ? `<button class="btn sm" data-ask="${esc(a.ask)}">${esc(a.label)}</button>` : a.act ? `<button class="btn sm" data-run="${esc(a.act)}" data-arg="${esc(JSON.stringify(a.data || {}))}">${esc(a.label)}</button>` : '').join('')}</div>` : '') + (m.src ? `<span class="as-src">${esc(m.src)}</span>` : '');
@@ -410,12 +410,15 @@ ${pg}当前板块：${c.mode === 'coffee' ? 'Coffee' : c.mode === 'cocktail' ? '
     $('#asSub', panel).textContent = aiReady() ? `大模型 · ${aiConf().name}` : '本机模式 · 离线可用';
     drawLog(); drawSug();
     build();
-    requestAnimationFrame(() => { mask.classList.add('show'); panel.classList.add('show'); });
+    // 用标记记开关状态：只看 class 的话，“刚打开就关”会因为 class 要等下一帧才加上而关不掉
+    isOpen = true;
+    requestAnimationFrame(() => { if (!isOpen) return; mask.classList.add('show'); panel.classList.add('show'); });
     fab.classList.add('hide');
     if (ask) send(ask); else setTimeout(() => { if (matchMedia('(pointer:fine)').matches) $('textarea', panel).focus(); }, 260);
   }
   function closePanel() {
-    if (!panel || !panel.classList.contains('show')) return;
+    if (!panel || !isOpen) return;
+    isOpen = false;
     mask.classList.remove('show'); panel.classList.remove('show');
     if (busy) { busy.abort(); busy = null; }
     syncFab();
@@ -493,7 +496,7 @@ ${pg}当前板块：${c.mode === 'coffee' ? 'Coffee' : c.mode === 'cocktail' ? '
 
   // ---------------------------------------------------------------- 悬浮按钮显示与页面提示
   function syncFab() {
-    const c = ctx(), open = panel && panel.classList.contains('show');
+    const c = ctx(), open = isOpen;
     fab.classList.toggle('hide', !AS.fab || c.mode === 'launch' || open || !!document.querySelector('.age-gate'));
   }
   let tipT = 0, lastTip = 0;
@@ -510,7 +513,7 @@ ${pg}当前板块：${c.mode === 'coffee' ? 'Coffee' : c.mode === 'cocktail' ? '
     clearTimeout(tipT); hideTip();
     if (!AS.tips || !AS.fab) return;
     tipT = setTimeout(() => {
-      const c = ctx(); if (c.mode === 'launch' || (panel && panel.classList.contains('show')) || document.querySelector('.sheet.show, .age-gate')) return;
+      const c = ctx(); if (c.mode === 'launch' || isOpen || document.querySelector('.sheet.show, .age-gate')) return;
       if (Date.now() - lastTip < 60000) return;
       let t = null;
       for (const p of providers) if (p.mode === c.mode && p.tip) { try { t = p.tip(c); } catch (e) { } if (t) break; }
@@ -526,8 +529,8 @@ ${pg}当前板块：${c.mode === 'coffee' ? 'Coffee' : c.mode === 'cocktail' ? '
   window.addEventListener('hashchange', () => { syncFab(); maybeTip(); });
   new MutationObserver(syncFab).observe(document.body, { childList: true });
   setTimeout(() => { syncFab(); maybeTip(); }, 300);
-  // 应用打开几秒后趁空闲分批建索引，第一次提问就不用等
-  setTimeout(() => (window.requestIdleCallback || (f => setTimeout(f, 1)))(() => { if (AS.fab) build(); }, { timeout: 8000 }), 4000);
+  // 索引不在启动时预建（手机上会占用 CPU 和内存、拖慢点击）；手指一碰到 Pine 按钮就开始分批建
+  fab.addEventListener('pointerdown', () => build(), { passive: true });
 
   return { open: openPanel, close: closePanel, search, snippet, localAnswer, resetIndex, tokens, md, settings, providers };
 };

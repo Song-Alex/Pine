@@ -830,6 +830,7 @@
     document.body.appendChild(el);
     try { navigator.wakeLock && navigator.wakeLock.request('screen').then(w => wake = w).catch(() => { }); } catch (e) { }
     const close = () => { el.remove(); stopTimers(); try { wake && wake.release(); } catch (e) { } wake = null; };
+    el._close = close;   // 切换页面（含手机返回键）时由 hashchange 关掉，免得全屏层留在新页面上挡住操作
     const draw = () => {
       const s = all[i];
       const t = /摇和|干摇/.test(s) ? 12 : /搅拌约/.test(s) ? 25 : /静置/.test(s) ? 0 : 0;
@@ -1976,7 +1977,8 @@
   initAssist();
   applyTheme();
   matchMedia('(prefers-color-scheme: light)').addEventListener && matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme);
-  window.addEventListener('hashchange', () => { closeSheet(); render(); });
+  // 切页面时关掉所有弹层和全屏层（分步调制、冲煮计时）
+  window.addEventListener('hashchange', () => { closeSheet(); $$('.stepmode').forEach(x => x._close ? x._close() : x.remove()); render(); });
   render();
   registerSW();
 })();
