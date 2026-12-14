@@ -59,7 +59,7 @@ window.PINE_EXPLORE = api => {
   const mkPage = (TABS, key) => (title, tab, crumbList, body) => { enter(key); return topbar(esc(title)) + `<div class="seg xm-tabs">${TABS.map(([k, l, h]) => `<a class="${k === tab ? 'on' : ''}" href="${h}">${l}</a>`).join('')}</div>` + crumbs(crumbList) + body; };
 
   if (window.PINE_SCOTCH && SPI.scotch) scotch();
-  if (window.PINE_COGNAC && SPI.brandy && window.PINE_EXPLORE_COGNAC) window.PINE_EXPLORE_COGNAC({ api, mountMap, mkPage, crumbs });
+  if (SPI.brandy && window.PINE_EXPLORE_FR) window.PINE_EXPLORE_FR({ api, mountMap, mkPage, crumbs });
 
   // ================================================================ 苏格兰威士忌
   function scotch() {
