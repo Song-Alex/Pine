@@ -24,29 +24,109 @@ window.PINE_EXPLORE = api => {
     return [cx - w / 2, cy - h / 2, w, h];
   };
   const ease = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-  function animate(svg, to) {
+  // 每屏幕像素对应多少地图单位：让点和字随缩放保持屏幕大小
+  const setVB = (svg, v) => {
+    svg.setAttribute('viewBox', v.map(n => n.toFixed(1)).join(' '));
+    svg.style.setProperty('--k', (Math.max(v[2] / (svg.clientWidth || 360), v[3] / (svg.clientHeight || 450))).toFixed(4));
+  };
+  let anim = 0;
+  function animate(svg, to, dur = 520) {
     const from = VB || to;
     VB = to;
+    cancelAnimationFrame(anim);
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const set = v => {
-      svg.setAttribute('viewBox', v.map(n => n.toFixed(1)).join(' '));
-      // 每屏幕像素对应多少地图单位：让点和字随缩放保持屏幕大小
-      svg.style.setProperty('--k', (Math.max(v[2] / (svg.clientWidth || 360), v[3] / (svg.clientHeight || 450))).toFixed(4));
-    };
-    if (reduce || from === to) return set(to);
-    const t0 = performance.now(), dur = 520;
+    if (reduce || from === to) return setVB(svg, to);
+    const t0 = performance.now();
     const step = now => {
       const t = Math.min(1, (now - t0) / dur), e = ease(t);
-      set(from.map((a, i) => a + (to[i] - a) * e));
-      if (t < 1 && svg.isConnected) requestAnimationFrame(step);
+      setVB(svg, from.map((a, i) => a + (to[i] - a) * e));
+      if (t < 1 && svg.isConnected) anim = requestAnimationFrame(step);
     };
-    set(from);
-    requestAnimationFrame(step);
+    setVB(svg, from);
+    anim = requestAnimationFrame(step);
+  }
+  // 自由缩放与拖动：双指捏合 / 滚轮 / 双击放大，拖动平移，右上角 + − ⟲ 按钮
+  function zoomable(svg, home) {
+    // 可缩放范围：整张底图（各产区外框的并集）稍放宽；最小看到约 600 m 宽
+    let world = null;
+    svg.querySelectorAll('.xm-reg, .xm-land').forEach(p => {
+      try { const b = p.getBBox(); world = world ? [Math.min(world[0], b.x), Math.min(world[1], b.y), Math.max(world[2], b.x + b.width), Math.max(world[3], b.y + b.height)] : [b.x, b.y, b.x + b.width, b.y + b.height]; } catch (e) { }
+    });
+    const W = world ? pad(world, .15) : home;
+    const maxW = Math.max(W[2], home[2]), minW = 6;
+    const r = home[3] / home[2];
+    const clamp = v => {
+      let w = Math.min(maxW, Math.max(minW, v[2])), h = w * r;
+      let cx = v[0] + v[2] / 2, cy = v[1] + v[3] / 2;
+      const x0 = Math.min(W[0], home[0]), y0 = Math.min(W[1], home[1]);
+      const x1 = Math.max(W[0] + W[2], home[0] + home[2]), y1 = Math.max(W[1] + W[3], home[1] + home[3]);
+      cx = Math.min(x1, Math.max(x0, cx)); cy = Math.min(y1, Math.max(y0, cy));
+      return [cx - w / 2, cy - h / 2, w, h];
+    };
+    const zoomed = () => VB && Math.abs(VB[2] - home[2]) / home[2] > .02 || VB && (Math.abs(VB[0] - home[0]) > home[2] * .02 || Math.abs(VB[1] - home[1]) > home[3] * .02);
+    const sync = () => { svg.style.touchAction = zoomed() ? 'none' : 'pan-y'; wrap.classList.toggle('zoomed', !!zoomed()); };
+    const toMap = (cx, cy) => { const R = svg.getBoundingClientRect(), v = VB; const s = Math.max(v[2] / R.width, v[3] / R.height); const ox = (R.width - v[2] / s) / 2, oy = (R.height - v[3] / s) / 2; return [v[0] + (cx - R.left - ox) * s, v[1] + (cy - R.top - oy) * s, s]; };
+    // 以屏幕点 (cx, cy) 为中心缩放 f 倍（f > 1 放大）
+    const zoomAt = (cx, cy, f, smooth) => {
+      const [mx, my] = toMap(cx, cy), v = VB;
+      const w = v[2] / f, h = v[3] / f;
+      const nv = clamp([mx - (mx - v[0]) / f, my - (my - v[1]) / f, w, h]);
+      if (smooth) animate(svg, nv, 260); else { VB = nv; setVB(svg, nv); }
+      sync();
+    };
+    const wrap = svg.closest('.xm-wrap');
+    wrap.insertAdjacentHTML('beforeend', '<div class="xm-zoom"><button type="button" data-z="in" aria-label="放大">+</button><button type="button" data-z="out" aria-label="缩小">−</button><button type="button" data-z="home" aria-label="复位">⟲</button></div>');
+    wrap.querySelector('.xm-zoom').addEventListener('click', e => {
+      const z = e.target.closest('[data-z]'); if (!z) return;
+      const R = svg.getBoundingClientRect(), cx = R.left + R.width / 2, cy = R.top + R.height / 2;
+      if (z.dataset.z === 'home') { animate(svg, home, 360); VB = home; sync(); }
+      else zoomAt(cx, cy, z.dataset.z === 'in' ? 2 : .5, true);
+    });
+    svg.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0018))); }, { passive: false });
+    svg.addEventListener('dblclick', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, 2, true); });
+    const P = new Map(); let moved = 0, last = null;
+    const two = () => { const [a, b] = [...P.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) }; };
+    svg.addEventListener('pointerdown', e => {
+      P.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (P.size === 1) moved = 0;
+      last = P.size === 2 ? two() : { x: e.clientX, y: e.clientY };
+    });
+    svg.addEventListener('pointermove', e => {
+      if (!P.has(e.pointerId)) return;
+      P.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (P.size >= 2) {
+        const t = two();
+        if (last && last.d) {
+          cancelAnimationFrame(anim);
+          const [, , s] = toMap(t.x, t.y);
+          VB = clamp([VB[0] - (t.x - last.x) * s, VB[1] - (t.y - last.y) * s, VB[2], VB[3]]); setVB(svg, VB);
+          zoomAt(t.x, t.y, t.d / last.d);
+        }
+        moved += 10; last = t;
+      } else if (last && (zoomed() || e.pointerType === 'mouse')) {
+        const dx = e.clientX - last.x, dy = e.clientY - last.y;
+        moved += Math.abs(dx) + Math.abs(dy);
+        if (moved > 4) {
+          if (e.pointerType === 'mouse' && !svg.hasPointerCapture(e.pointerId)) svg.setPointerCapture(e.pointerId);
+          cancelAnimationFrame(anim);
+          const [, , s] = toMap(e.clientX, e.clientY);
+          VB = clamp([VB[0] - dx * s, VB[1] - dy * s, VB[2], VB[3]]); setVB(svg, VB); sync();
+        }
+        last = { x: e.clientX, y: e.clientY };
+      }
+    });
+    const up = e => { P.delete(e.pointerId); last = P.size === 1 ? { ...[...P.values()][0] } : null; };
+    svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+    // 拖动 / 捏合之后松手不算点击
+    svg.addEventListener('click', e => { if (moved > 6) { e.stopImmediatePropagation(); e.preventDefault(); } moved = 0; }, true);
+    sync();
   }
   function mountMap(bb, padding, minW) {
     after(() => {
       const svg = $('#xmap'); if (!svg) return;
-      animate(svg, pad(bb, padding, minW));
+      const home = pad(bb, padding, minW);
+      animate(svg, home);
+      zoomable(svg, home);
       svg.addEventListener('click', e => {
         const g = e.target.closest('[data-go]'); if (g) location.hash = g.dataset.go;
       });

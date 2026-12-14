@@ -600,7 +600,7 @@ body.fab-default .bp-act { padding-right: 60px; }
 .xm-crumbs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 13px; margin: 0 0 10px; color: var(--text3); }
 .xm-crumbs b { color: var(--text); }
 .xm-wrap { position: relative; margin: 0 0 8px; border-radius: var(--r); overflow: hidden; border: 1px solid var(--line); background: #a9c4d4; }
-.xm { display: block; width: 100%; aspect-ratio: 4 / 5; max-height: 66vh; touch-action: manipulation; }
+.xm { display: block; width: 100%; aspect-ratio: 4 / 5; max-height: 66vh; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .xm-sea { fill: #b9d0dc; }
 .xm-reg { stroke: rgba(255, 255, 255, .75); stroke-width: calc(var(--k, 5) * .8); stroke-linejoin: round; cursor: pointer; transition: opacity .3s; }
 .xm-reg.dim { opacity: .28; }
@@ -667,3 +667,14 @@ body.fab-default .bp-act { padding-right: 60px; }
 .xm-cl .dot { fill: var(--gold); stroke: #fff; stroke-width: 1.6px; }
 .xm-cl .cn { font-size: 9px; font-weight: 700; text-anchor: middle; fill: #fff; pointer-events: none; }
 .xm-pt.mini.xm-cl .cn { font-size: 6px; }
+
+/* 地图自由缩放 */
+.xm-zoom { position: absolute; right: 6px; top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.xm-zoom button { width: 32px; height: 32px; border-radius: 8px; border: 1px solid rgba(0, 0, 0, .15); background: rgba(255, 255, 255, .9); color: #1b1b1b; font-size: 18px; line-height: 1; padding: 0; cursor: pointer; box-shadow: 0 1px 3px rgba(0, 0, 0, .15); }
+.xm-zoom button[data-z="home"] { font-size: 15px; }
+.xm-wrap:not(.zoomed) .xm-zoom button[data-z="home"] { opacity: .45; }
+.xm-wrap.zoomed .xm { cursor: grab; }
+.xm-wrap.zoomed .xm:active { cursor: grabbing; }
+/* 全图放大后，小点也能点 */
+.xm-wrap.zoomed .xm-pt.mini { pointer-events: auto; }
+.xm-wrap.zoomed .xm-pt.mini .sc { transform: scale(calc(var(--k, 5) * 1.6)); }
