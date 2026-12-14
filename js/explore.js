@@ -10,40 +10,8 @@
 */
 window.PINE_EXPLORE = api => {
   const { route, esc, ic, topbar, after, $, $$, brandSheet, SPI, act, photoCredit } = api;
-  const G = window.PINE_SCOTCH;
-  const s = SPI.scotch;
-  if (!G || !s) return;
 
-  // ---------------------------------------------------------------- 基础数据
-  const REG = {
-    highland: { zh: '高地', en: 'Highland', kind: '法定产区', color: '#6f9a78' },
-    speyside: { zh: '斯佩塞', en: 'Speyside', kind: '法定产区', color: '#c7793c' },
-    lowland: { zh: '低地', en: 'Lowland', kind: '法定产区', color: '#cfae62' },
-    islay: { zh: '艾雷岛', en: 'Islay', kind: '法定地点', color: '#8e5ca8' },
-    campbeltown: { zh: '坎贝尔镇', en: 'Campbeltown', kind: '法定地点', color: '#4d7fc4' },
-    clyde_islands: { zh: '克莱德湾诸岛', en: 'Firth of Clyde islands', kind: '法规未写明', color: '#9a9a9a' },
-  };
-  const REG_ORDER = ['speyside', 'highland', 'lowland', 'islay', 'campbeltown', 'clyde_islands'];
-  const LAW = {
-    highland: '《2009 年苏格兰威士忌法规》第 10(6)、(7) 条：分界线以北为 Highland。分界线自北海峡起，沿克莱德湾南岸到格里诺克，再到 Cardross 车站，直线到 Campsie Fells 的 Earl\'s Seat 山顶，直线到华莱士纪念塔，沿 B998、A91 公路到 Milnathort 与 M90 相接，沿 M90 向北到 Bridge of Earn，沿 Earn 河到与泰河汇合，再沿泰河与泰湾南岸到北海。',
-    lowland: '同一条分界线以南为 Lowland（第 10(6)、(7) 条）。',
-    speyside: '第 10(6) 条：Speyside 指 Moray 议会的 Buckie、Elgin City North、Elgin City South、Fochabers Lhanbryde、Forres、Heldon and Laich、Keith and Cullen、Speyside Glenlivet 八个选区，以及 Highland 议会的 Badenoch and Strathspey 选区（均按 2006 年选区安排令划定）。它整体位于分界线以北。',
-    islay: '第 10(5) 条：Islay 为受保护的地点，即 Argyll 的艾雷岛。',
-    campbeltown: '第 10(5) 条：Campbeltown 为受保护的地点，指 Argyll and Bute 议会的 South Kintyre 选区（按 2006 年选区安排令划定）。',
-    clyde_islands: '分界线沿克莱德湾“南岸”走，法规没有写明湾内阿兰、比特、坎布雷等岛属于哪一边。苏格兰威士忌协会（SWA）的酒厂地图把阿兰岛上的两家酒厂列在 Highland。',
-  };
-  const D = G.dist;
-  const DI = Object.fromEntries(D.map(d => [d.id, d]));
-  const BR = s.brands;
-  const brandIdx = en => BR.findIndex(b => b.en === en);
-  const ISL = G.islands;
-
-  const SWA_REG = { Islay: 'islay', Campbeltown: 'campbeltown', Highland: 'highland', Speyside: 'speyside', Lowland: 'lowland' };
-  const swaZh = r => r === 'Grain' ? '谷物酒厂' : (REG[SWA_REG[r]] || {}).zh || r;
-  const regOf = d => d.geo || SWA_REG[d.swa];
-  const islandOf = d => Object.keys(ISL).find(k => ISL[k].dist.includes(d.id));
-
-  // ---------------------------------------------------------------- 视图框与动画
+  // ================================================================ 共用：视图框动画、面包屑、页框
   let VB = null;   // 当前视图框 [x, y, w, h]（单位 100 m）
   const pad = (bb, p, minW) => {
     let [x0, y0, x1, y1] = bb;
@@ -75,6 +43,57 @@ window.PINE_EXPLORE = api => {
     set(from);
     requestAnimationFrame(step);
   }
+  function mountMap(bb, padding, minW) {
+    after(() => {
+      const svg = $('#xmap'); if (!svg) return;
+      animate(svg, pad(bb, padding, minW));
+      svg.addEventListener('click', e => {
+        const g = e.target.closest('[data-go]'); if (g) location.hash = g.dataset.go;
+      });
+    });
+  }
+  // 换了一种基酒就从头开始（不同底图的坐标系不同）
+  let lastSpirit = '';
+  const enter = k => { if (k !== lastSpirit) { VB = null; lastSpirit = k; } };
+  const crumbs = list => `<nav class="xm-crumbs">${list.map(([l, h], i) => i === list.length - 1 ? `<b>${esc(l)}</b>` : `<a href="${h}">${esc(l)}</a><span>›</span>`).join('')}</nav>`;
+  const mkPage = (TABS, key) => (title, tab, crumbList, body) => { enter(key); return topbar(esc(title)) + `<div class="seg xm-tabs">${TABS.map(([k, l, h]) => `<a class="${k === tab ? 'on' : ''}" href="${h}">${l}</a>`).join('')}</div>` + crumbs(crumbList) + body; };
+
+  if (window.PINE_SCOTCH && SPI.scotch) scotch();
+  if (window.PINE_COGNAC && SPI.brandy && window.PINE_EXPLORE_COGNAC) window.PINE_EXPLORE_COGNAC({ api, mountMap, mkPage, crumbs });
+
+  // ================================================================ 苏格兰威士忌
+  function scotch() {
+  const G = window.PINE_SCOTCH;
+  const s = SPI.scotch;
+
+  // ---------------------------------------------------------------- 基础数据
+  const REG = {
+    highland: { zh: '高地', en: 'Highland', kind: '法定产区', color: '#6f9a78' },
+    speyside: { zh: '斯佩塞', en: 'Speyside', kind: '法定产区', color: '#c7793c' },
+    lowland: { zh: '低地', en: 'Lowland', kind: '法定产区', color: '#cfae62' },
+    islay: { zh: '艾雷岛', en: 'Islay', kind: '法定地点', color: '#8e5ca8' },
+    campbeltown: { zh: '坎贝尔镇', en: 'Campbeltown', kind: '法定地点', color: '#4d7fc4' },
+    clyde_islands: { zh: '克莱德湾诸岛', en: 'Firth of Clyde islands', kind: '法规未写明', color: '#9a9a9a' },
+  };
+  const REG_ORDER = ['speyside', 'highland', 'lowland', 'islay', 'campbeltown', 'clyde_islands'];
+  const LAW = {
+    highland: '《2009 年苏格兰威士忌法规》第 10(6)、(7) 条：分界线以北为 Highland。分界线自北海峡起，沿克莱德湾南岸到格里诺克，再到 Cardross 车站，直线到 Campsie Fells 的 Earl\'s Seat 山顶，直线到华莱士纪念塔，沿 B998、A91 公路到 Milnathort 与 M90 相接，沿 M90 向北到 Bridge of Earn，沿 Earn 河到与泰河汇合，再沿泰河与泰湾南岸到北海。',
+    lowland: '同一条分界线以南为 Lowland（第 10(6)、(7) 条）。',
+    speyside: '第 10(6) 条：Speyside 指 Moray 议会的 Buckie、Elgin City North、Elgin City South、Fochabers Lhanbryde、Forres、Heldon and Laich、Keith and Cullen、Speyside Glenlivet 八个选区，以及 Highland 议会的 Badenoch and Strathspey 选区（均按 2006 年选区安排令划定）。它整体位于分界线以北。',
+    islay: '第 10(5) 条：Islay 为受保护的地点，即 Argyll 的艾雷岛。',
+    campbeltown: '第 10(5) 条：Campbeltown 为受保护的地点，指 Argyll and Bute 议会的 South Kintyre 选区（按 2006 年选区安排令划定）。',
+    clyde_islands: '分界线沿克莱德湾“南岸”走，法规没有写明湾内阿兰、比特、坎布雷等岛属于哪一边。苏格兰威士忌协会（SWA）的酒厂地图把阿兰岛上的两家酒厂列在 Highland。',
+  };
+  const D = G.dist;
+  const DI = Object.fromEntries(D.map(d => [d.id, d]));
+  const BR = s.brands;
+  const brandIdx = en => BR.findIndex(b => b.en === en);
+  const ISL = G.islands;
+
+  const SWA_REG = { Islay: 'islay', Campbeltown: 'campbeltown', Highland: 'highland', Speyside: 'speyside', Lowland: 'lowland' };
+  const swaZh = r => r === 'Grain' ? '谷物酒厂' : (REG[SWA_REG[r]] || {}).zh || r;
+  const regOf = d => d.geo || SWA_REG[d.swa];
+  const islandOf = d => Object.keys(ISL).find(k => ISL[k].dist.includes(d.id));
 
   // ---------------------------------------------------------------- 地图
   // focus: { region, island, dist } —— 决定高亮、显示哪些酒厂点与标注
@@ -117,21 +136,9 @@ window.PINE_EXPLORE = api => {
       <rect class="xm-sea" x="-2000" y="-2000" width="12000" height="20000"/>${regs}${isl}${line}${names}<g class="xm-pts">${dots}</g></svg>
       <div class="xm-legend"><span><i class="lg-line"></i>高地 / 低地分界线</span><span><i class="lg-dot"></i>酒厂</span><span><i class="lg-dot br"></i>有品牌资料</span></div></div>`;
   }
-  function mountMap(bb, padding, minW) {
-    after(() => {
-      const svg = $('#xmap'); if (!svg) return;
-      animate(svg, pad(bb, padding, minW));
-      svg.addEventListener('click', e => {
-        const g = e.target.closest('[data-go]'); if (g) location.hash = g.dataset.go;
-      });
-    });
-  }
-
   // ---------------------------------------------------------------- 页面框架
   const TABS = [['map', '产区地图', '#/x/scotch'], ['cask', '陈酿桶', '#/x/scotch/cask'], ['cat', '法定类别', '#/x/scotch/cat']];
-  const tabs = on => `<div class="seg xm-tabs">${TABS.map(([k, l, h]) => `<a class="${k === on ? 'on' : ''}" href="${h}">${l}</a>`).join('')}</div>`;
-  const crumbs = list => `<nav class="xm-crumbs">${list.map(([l, h], i) => i === list.length - 1 ? `<b>${esc(l)}</b>` : `<a href="${h}">${esc(l)}</a><span>›</span>`).join('')}</nav>`;
-  const page = (title, tab, crumbList, body) => topbar(esc(title)) + tabs(tab) + crumbs(crumbList) + body;
+  const page = mkPage(TABS, 'scotch');
   const distRow = d => {
     const isl = islandOf(d);
     const sub = [swaZh(d.swa), isl && ISL[isl].region !== 'islay' ? ISL[isl].zh : '', d.founded ? d.founded + ' 年' : '', d.pf && d.pf.owner ? d.pf.owner[0] : '', d.pf && d.pf.status && d.pf.status[0] !== 'operating' ? ({ mothballed: '封存停产', 'under construction': '在建', closed: '已关闭' }[d.pf.status[0]] || '') : '', d.brands.length ? '品牌：' + d.brands.join('、') : ''].filter(Boolean).join(' · ');
@@ -315,4 +322,5 @@ window.PINE_EXPLORE = api => {
       <div class="card" style="padding:4px 14px"><h3 style="margin-top:10px">品牌 <span class="faint">${bs.length}</span></h3>${bs.length ? bs.map(([i, b]) => `<button class="ing-item" data-act="x-brand" data-k="${i}"><span><b>${esc(b.zh || b.en)}</b> <span class="faint">${esc(b.en)}</span><br><span class="faint">${esc((b.products || []).join(' · '))}</span></span><span class="faint" style="flex:none">›</span></button>`).join('') : '<p class="faint">现有品牌资料中暂无此类别。</p>'}</div>
       ${ds.length ? `<div class="card" style="padding:4px 14px"><h3 style="margin-top:10px">${c.id === 'single-grain' ? 'SWA 名录中的谷物酒厂' : 'SWA 名录中的麦芽酒厂'} <span class="faint">${ds.length}</span></h3>${(c.id === 'single-grain' ? ds : ds.filter(d => d.brands.length)).sort(byName).map(distRow).join('')}${c.id === 'single-malt' ? `<p class="faint small">只列有品牌资料的 ${ds.filter(d => d.brands.length).length} 家；全部酒厂见产区地图。</p>` : ''}</div>` : ''}`);
   }, 'spirits');
+  }
 };

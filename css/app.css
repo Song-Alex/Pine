@@ -648,3 +648,22 @@ body.fab-default .bp-act { padding-right: 60px; }
 .xd-ref { font-size: 11px; margin-left: 2px; vertical-align: super; }
 .xd-srcs { margin-top: 10px; }
 .xd-srcs summary { cursor: pointer; }
+
+/* 干邑探索 */
+.xm-town rect { fill: #333; stroke: #fff; stroke-width: 1px; }
+.xm-town text { font-size: 10px; font-style: italic; fill: #333; paint-order: stroke; stroke: rgba(255, 255, 255, .85); stroke-width: 3px; pointer-events: none; }
+.xm-town { pointer-events: none; }
+.lg-town { width: 6px; height: 6px; background: #333; }
+.xa-row { padding: 8px 0; border-top: 1px solid var(--line); }
+.xa-row:first-child { border-top: 0; }
+.xa-l { margin-bottom: 4px; }
+.xa-bar { position: relative; height: 18px; border-radius: 9px; background: var(--card2, rgba(127, 127, 127, .12)); overflow: hidden; }
+.xa-bar i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #f0cf98, #c98a4a); border-radius: 9px; }
+.xa-bar span { position: relative; font-size: 11px; font-weight: 600; line-height: 18px; padding-left: 8px; color: #2a1a10; }
+.xa-n { margin: 4px 0 0; }
+.xa-p { margin-top: 6px; }
+.xm-out { fill: #e4e0d6; }
+.lg-out { width: 10px; height: 10px; background: #e4e0d6; border: 1px solid #bbb; }
+.xm-cl .dot { fill: var(--gold); stroke: #fff; stroke-width: 1.6px; }
+.xm-cl .cn { font-size: 9px; font-weight: 700; text-anchor: middle; fill: #fff; pointer-events: none; }
+.xm-pt.mini.xm-cl .cn { font-size: 6px; }
