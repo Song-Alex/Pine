@@ -134,7 +134,7 @@ window.PINE_EXPLORE = api => {
   const page = (title, tab, crumbList, body) => topbar(esc(title)) + tabs(tab) + crumbs(crumbList) + body;
   const distRow = d => {
     const isl = islandOf(d);
-    const sub = [swaZh(d.swa), isl && ISL[isl].region !== 'islay' ? ISL[isl].zh : '', d.founded ? d.founded + ' 年' : '', d.brands.length ? '品牌：' + d.brands.join('、') : ''].filter(Boolean).join(' · ');
+    const sub = [swaZh(d.swa), isl && ISL[isl].region !== 'islay' ? ISL[isl].zh : '', d.founded ? d.founded + ' 年' : '', d.pf && d.pf.owner ? d.pf.owner[0] : '', d.pf && d.pf.status && d.pf.status[0] !== 'operating' ? ({ mothballed: '封存停产', 'under construction': '在建', closed: '已关闭' }[d.pf.status[0]] || '') : '', d.brands.length ? '品牌：' + d.brands.join('、') : ''].filter(Boolean).join(' · ');
     return `<a class="ing-item xd-row" href="#/x/scotch/d/${d.id}">${d.ph ? `<img class="xd-t" src="${esc(d.ph.t)}" alt="" loading="lazy" decoding="async">` : '<i class="xd-t"></i>'}<span class="grow"><b>${esc(d.name)}</b>${d.zh && d.zh !== d.name ? ` <span class="faint">${esc(d.zh)}</span>` : ''}<br><span class="faint">${esc(sub)}</span></span><span class="faint" style="flex:none">›</span></a>`;
   };
   const byName = (a, b) => a.name.localeCompare(b.name);
@@ -206,14 +206,27 @@ window.PINE_EXPLORE = api => {
     if (d.x != null) mountMap([d.x - 120, d.y - 150, d.x + 120, d.y + 150], 0, 0);
     const brs = d.brands.map(en => [brandIdx(en), BR[brandIdx(en)]]).filter(([i, b]) => b);
     const swaNote = d.geo && SWA_REG[d.swa] && SWA_REG[d.swa] !== d.geo ? `<p class="faint small" style="margin:8px 0 0">SWA 名录列在${esc(swaZh(d.swa))}；按坐标，它在${esc(REG[d.geo].zh)}的法定范围内。</p>` : '';
+    const pf = d.pf || {};
+    const sup = i => i == null || !pf.src ? '' : `<a class="xd-ref" href="${esc(pf.src[i])}" target="_blank" rel="noopener noreferrer">[${i + 1}]</a>`;
+    const ST = { operating: '在产', mothballed: '封存停产', 'under construction': '在建', closed: '已关闭' };
+    const stillTxt = st => [st[0] ? `初馏器 ${st[0]} 台` : '', st[1] ? `再馏器 ${st[1]} 台` : '', st[2] ? esc(st[2]) : ''].filter(Boolean).join('，');
+    const pfRows = (pf.owner ? `<dt>所属公司</dt><dd>${esc(pf.owner[0])}${sup(pf.owner[1])}</dd>` : '') +
+      (pf.status ? `<dt>状态</dt><dd>${esc(ST[pf.status[0]] || pf.status[0])}${sup(pf.status[1])}</dd>` : '') +
+      (pf.stills ? `<dt>蒸馏器</dt><dd>${stillTxt(pf.stills)}${sup(pf.stills[3])}</dd>` : '') +
+      (pf.cap ? `<dt>年产能</dt><dd>${(pf.cap[0] / 10000).toLocaleString(undefined, { maximumFractionDigits: 1 })} 万升纯酒精${sup(pf.cap[1])}</dd>` : '') +
+      (pf.water ? `<dt>水源</dt><dd>${esc(pf.water[0])}${sup(pf.water[1])}</dd>` : '') +
+      (pf.malting ? `<dt>发麦</dt><dd>${esc(pf.malting[0])}${sup(pf.malting[1])}</dd>` : '') +
+      (pf.visitor ? `<dt>参观</dt><dd>${pf.visitor[0] ? '设有游客中心 / 可参观' : '不对外开放'}${sup(pf.visitor[1])}</dd>` : '');
     const pos = d.src === 'postcode' ? `厂址邮编 ${esc(d.pc)}（酒厂官网或官方记录），经 OS Code-Point Open 换算` : d.wd ? `Wikidata ${esc(d.wd)} 坐标` : '';
     return page(d.name, 'map', cr, (d.x != null ? mapSvg({ dist: id }) : '') + `
       ${d.ph ? `<figure class="xd-ph"><img src="${esc(d.ph.f)}" alt="${esc(d.name)} 酒厂" width="${d.ph.w}" height="${d.ph.h}" decoding="async"><figcaption class="ph-credit">${photoCredit ? photoCredit(d.ph, 0, 1) : ''}</figcaption></figure>` : ''}
       <div class="card"><h3>${esc(d.name)} ${d.zh && d.zh !== d.name ? `<span class="faint">${esc(d.zh)}</span>` : ''}</h3>
         <div class="chips" style="margin:-2px 0 10px"><span class="tag gold">SWA：${esc(swaZh(d.swa))}</span>${d.swa === 'Grain' ? '<span class="tag">谷物威士忌</span>' : '<span class="tag">麦芽威士忌</span>'}${d.founded ? `<span class="tag">${d.founded} 年</span>` : ''}</div>
-        <dl class="kv">${k ? `<dt>法定区域</dt><dd>${esc(R.zh)} ${esc(R.en || '')}${R.kind ? `（${R.kind}）` : ''}</dd>` : ''}${isl && isl !== 'islay' ? `<dt>所在岛</dt><dd>${esc(ISL[isl].zh)} ${esc(ISL[isl].en)}</dd>` : ''}${d.founded ? `<dt>建厂</dt><dd>${d.founded} 年 <span class="faint">（Wikidata）</span></dd>` : ''}${pos ? `<dt>位置</dt><dd class="small">${pos}</dd>` : '<dt>位置</dt><dd class="small">暂未找到官方公布的厂址</dd>'}</dl>
+        <dl class="kv">${k ? `<dt>法定区域</dt><dd>${esc(R.zh)} ${esc(R.en || '')}${R.kind ? `（${R.kind}）` : ''}</dd>` : ''}${isl && isl !== 'islay' ? `<dt>所在岛</dt><dd>${esc(ISL[isl].zh)} ${esc(ISL[isl].en)}</dd>` : ''}${d.founded ? `<dt>建厂</dt><dd>${d.founded} 年 ${pf.founded ? sup(pf.founded[1]) : '<span class="faint">（Wikidata）</span>'}</dd>` : ''}${pfRows}${pos ? `<dt>位置</dt><dd class="small">${pos}</dd>` : '<dt>位置</dt><dd class="small">暂未找到官方公布的厂址</dd>'}</dl>
         ${swaNote}
-        <div class="chips" style="margin-top:10px">${d.wiki ? `<a class="chip sm" href="${esc(d.wiki)}" target="_blank" rel="noopener noreferrer">维基百科 ›</a>` : ''}${d.commons ? `<a class="chip sm" href="https://commons.wikimedia.org/wiki/Category:${encodeURIComponent(d.commons)}" target="_blank" rel="noopener noreferrer">Commons 图片 ›</a>` : ''}</div></div>
+        ${pf.zh ? `<p class="story" style="margin:10px 0 0">${esc(pf.zh)} ${(pf.zs || []).map(sup).join('')}</p>` : ''}
+        ${pf.src ? `<details class="xd-srcs"><summary class="faint small">资料来源 ${pf.src.length}</summary>${pf.src.map((u, i) => `<div class="small" style="word-break:break-all">[${i + 1}] <a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u.replace(/^https?:\/\//, '').slice(0, 80))}</a></div>`).join('')}</details>` : ''}
+        <div class="chips" style="margin-top:10px">${pf.web ? `<a class="chip sm" href="${esc(pf.web)}" target="_blank" rel="noopener noreferrer">官网 ›</a>` : ''}${d.wiki ? `<a class="chip sm" href="${esc(d.wiki)}" target="_blank" rel="noopener noreferrer">维基百科 ›</a>` : ''}${d.commons ? `<a class="chip sm" href="https://commons.wikimedia.org/wiki/Category:${encodeURIComponent(d.commons)}" target="_blank" rel="noopener noreferrer">Commons 图片 ›</a>` : ''}</div></div>
       ${brs.length ? brs.map(([i, b]) => `<div class="card"><h3>${esc(b.zh || b.en)} <span class="faint">${esc(b.en)}</span></h3>
         <p class="faint small" style="margin:-4px 0 8px">${esc([b.style, b.owner, b.founded && b.founded + ' 年创立'].filter(Boolean).join(' · '))}</p>
         ${b.distillery ? `<p class="small" style="margin:0 0 8px">${esc(b.distillery)}</p>` : ''}

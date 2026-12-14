@@ -645,3 +645,6 @@ body.fab-default .bp-act { padding-right: 60px; }
 .xd-ph { margin: 0 0 12px; }
 .xd-ph img { width: 100%; height: auto; border-radius: var(--r); display: block; }
 .xd-ph figcaption { margin-top: 4px; }
+.xd-ref { font-size: 11px; margin-left: 2px; vertical-align: super; }
+.xd-srcs { margin-top: 10px; }
+.xd-srcs summary { cursor: pointer; }
