@@ -12,6 +12,7 @@
 
   // ---------------------------------------------------------------- 图标
   const P = {
+    map: '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/>',
     home: '<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/>',
     find: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
     bar: '<path d="M9 2h6M10 2v4l-2 3v12a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V9l-2-3V2"/><path d="M8 13h8"/>',
@@ -1103,6 +1104,7 @@
     <div class="card"><h3>商标</h3><p class="story" style="margin:0">应用中提及的酒类、咖啡及其他品牌名称与标志归各自所有者所有，仅用于识别与说明。本应用与这些品牌及其公司没有任何关联，也不代表其认可。</p></div>
     <div class="card"><h3>资料与免责</h3><p class="story" style="margin:0">配方、百科与工具计算结果仅供学习参考。法规、品牌归属等以官方最新发布为准，酒精度、热量等为估算值。本应用按“现状”提供，不作任何保证。请理性饮酒，未成年人请勿饮酒。</p></div>
     <div class="card"><h3>第三方组件</h3><p class="story" style="margin:0">本应用使用了以下开源组件，各自遵循其许可证：MiniSearch（MIT）、zxing-wasm（MIT）、paddleocr.js（MIT）、onnxruntime-web（MIT）、PaddleOCR PP-OCRv5 模型（Apache-2.0）、Tesseract.js（Apache-2.0）。</p></div>
+    <div class="card"><h3>地图与开放数据</h3><p class="story" style="margin:0">苏格兰威士忌产区地图依《2009 年苏格兰威士忌法规》第 10 条绘制（Open Government Licence v3.0）。选区边界 © Boundary Commission for Scotland, Local Government Boundary Commission for Scotland. Contains Ordnance Survey data © Crown copyright and database rights 2013。Contains OS data © Crown copyright and database right 2026（Boundary-Line、Open Roads、Open Rivers、Open Names、Code-Point Open）。酒厂名录参考 Scotch Whisky Association 酒厂地图（04/2026）；酒厂坐标与建厂年份来自 Wikidata（CC0）；酒厂照片来自维基共享资源，逐张署名并标明许可。</p></div>
     <div class="card"><h3>授权联系</h3><p class="story" style="margin:0">如需引用、转载、合作或商业授权，请通过 GitHub 联系：<a href="https://github.com/Song-Alex" target="_blank" rel="noopener noreferrer">github.com/Song-Alex</a></p></div>`, 'me');
 
   // ================================================================= 基酒百科
@@ -1176,6 +1178,7 @@
       <div class="gap"></div>
       ${s.summary ? `<div class="card"><p class="story" style="margin:0">${esc(s.summary)}</p>
         <div class="chips" style="margin-top:10px">${(s.ingIds || []).map(i => `<button class="chip sm" data-act="ing" data-id="${i}">${ingName(i)}</button>`).join('')}<a class="chip sm on" href="#/search?base=${encodeURIComponent((ING[(s.ingIds || [])[0]] || {}).base || '')}">用它调的酒 ${recipes.length} 款 ›</a></div></div>` : ''}
+      ${window.PINE_SCOTCH && id === 'scotch' ? `<a class="card bar-cta xm-cta" href="#/x/scotch" style="color:inherit"><div class="num">${ic('map')}</div><div class="grow"><b>地图探索</b><div class="faint">法定产区 → 岛 → 酒厂 → 品牌与酒款；陈酿桶与法定类别</div></div><span class="muted">›</span></a>` : ''}
       <div class="chips scroll" style="margin-bottom:12px">${[['definition', '定义'], ['production', '工艺'], ['styles', '种类'], ['labels', '等级'], ['regions', '产区'], ['history', '历史'], ['brands', '品牌'], ['drink', '喝法']].filter(([k]) => k === 'drink' ? (s.howToDrink || []).length : (s[k] || []).length).map(([k, l]) => `<a class="chip sm" href="#/spirits/${id}#${k}">${l}</a>`).join('')}</div>
       ${sec('definition', '法定定义与分类', list(s.definition, d => `<div class="prep"><b>${esc(d.title)}</b><p>${esc(d.text)}</p>${refLinks(d.refs)}</div>`), true)}
       ${sec('production', '原料与工艺', (s.rawMaterials ? `<p class="story">${esc(s.rawMaterials)}</p>` : '') + ((s.production || []).length ? `<ol class="steps">${list(s.production, p => typeof p === 'string' ? `<li>${esc(p)}</li>` : `<li><b>${esc(p.step || '')}</b>${p.step ? '：' : ''}${esc(p.text || '')}</li>`)}</ol>` : ''))}
@@ -1214,6 +1217,8 @@
   // ================================================================= 识图（拍照 / 相册 / 条码）
   const V = window.PineVision;
   const XA = {};   // 识图与酒库的动作，在动作表 A 建好后合并进去
+  // 基酒探索（js/explore.js）：地图 / 桶型 / 法定类别逐层下钻
+  if (window.PINE_EXPLORE) { try { window.PINE_EXPLORE({ route, esc, ic, topbar, after, $, $$, brandSheet, SPI, act: XA, photoCredit }); } catch (e) { console.error(e); } }
   let SCAN_FILE = null;
   // 通用识图弹层：onText(text) 返回结果 HTML；onBarcode(code) 处理条码
   function scanFlow(o) {

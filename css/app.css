@@ -592,3 +592,56 @@ body.fab-default .bp-act { padding-right: 60px; }
 .bp-pours .rstep.num { display: inline-flex; vertical-align: middle; flex: none; gap: 4px; }
 .bp-pours .rstep.num .bp-pin { flex: none; width: 60px; }
 .bp-pours .rs-b { width: 30px; height: 30px; }
+
+/* ===== 基酒探索（js/explore.js） ===== */
+.xm-tabs { display: flex; margin: 0 0 10px; }
+.xm-tabs a { flex: 1; text-align: center; padding: 6px 8px; border-radius: 8px; font-size: 13px; color: var(--text2); }
+.xm-tabs a.on { background: var(--gold); color: #1d160a; font-weight: 600; }
+.xm-crumbs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 13px; margin: 0 0 10px; color: var(--text3); }
+.xm-crumbs b { color: var(--text); }
+.xm-wrap { position: relative; margin: 0 0 8px; border-radius: var(--r); overflow: hidden; border: 1px solid var(--line); background: #a9c4d4; }
+.xm { display: block; width: 100%; aspect-ratio: 4 / 5; max-height: 66vh; touch-action: manipulation; }
+.xm-sea { fill: #b9d0dc; }
+.xm-reg { stroke: rgba(255, 255, 255, .75); stroke-width: calc(var(--k, 5) * .8); stroke-linejoin: round; cursor: pointer; transition: opacity .3s; }
+.xm-reg.dim { opacity: .28; }
+.xm-reg.on { cursor: default; }
+.xm-isl { fill: transparent; stroke: var(--gold2); stroke-width: calc(var(--k, 5) * 2); cursor: pointer; }
+.xm-isl.on { cursor: default; fill: rgba(240, 201, 135, .18); }
+.xm-line { fill: none; stroke: #b3261e; stroke-width: calc(var(--k, 5) * 1.6); stroke-dasharray: calc(var(--k, 5) * 5) calc(var(--k, 5) * 3); pointer-events: none; }
+.xm .sc { transform: scale(var(--k, 5)); }
+.xm-name { font-size: 13px; font-weight: 700; text-anchor: middle; fill: #1b1b1b; paint-order: stroke; stroke: rgba(255, 255, 255, .8); stroke-width: 3px; pointer-events: none; }
+.xm-pt { cursor: pointer; }
+.xm-pt .hit { fill: transparent; }
+.xm-pt .dot { fill: #fff; stroke: #2a2a2a; stroke-width: 1.4px; }
+.xm-pt.br .dot { fill: var(--gold); }
+.xm-pt.gr .dot { fill: #555; stroke: #fff; }
+.xm-pt.on .dot { fill: #b3261e; stroke: #fff; stroke-width: 2px; }
+.xm-pt .lb { font-size: 10.5px; fill: #141414; paint-order: stroke; stroke: rgba(255, 255, 255, .85); stroke-width: 3px; pointer-events: none; }
+.xm-pt.mini { pointer-events: none; }
+.xm-pt.mini .dot { stroke-width: .8px; }
+.xm-legend { position: absolute; left: 6px; bottom: 6px; display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: #1b1b1b; background: rgba(255, 255, 255, .78); padding: 3px 8px; border-radius: 8px; }
+.xm-legend i { display: inline-block; vertical-align: middle; margin-right: 4px; }
+.lg-line { width: 14px; border-top: 2px dashed #b3261e; }
+.lg-dot { width: 8px; height: 8px; border-radius: 50%; background: #fff; border: 1px solid #2a2a2a; }
+.lg-dot.br { background: var(--gold); }
+.xm-hint { margin: 0 0 10px; }
+.xm-sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
+.xc-svg { width: 100%; height: auto; display: block; }
+.xc { cursor: pointer; }
+.xc path { fill: #9a6a3c; stroke: #5a3a1e; stroke-width: 1.2; }
+.xc line { stroke: #3a2a1a; stroke-width: 1.6; }
+.xc text { font-size: 10px; text-anchor: middle; fill: var(--text2); }
+.xc.on path { fill: var(--gold); }
+.xc-max { stroke: #b3261e; stroke-dasharray: 4 3; }
+.xc-maxt { font-size: 9px; text-anchor: end; fill: #b3261e; }
+.xk-root { text-align: center; font-weight: 700; padding: 6px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+.xk-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.xk-h { font-size: 12px; color: var(--text3); text-align: center; margin-bottom: 6px; }
+.xk-node { display: block; background: var(--card2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 6px; margin-bottom: 8px; text-align: center; color: var(--text); }
+.xk-node b { display: block; }
+.xk-node span { font-size: 12px; color: var(--text3); }
+.xd-row { align-items: center; }
+.xd-t { flex: none; width: 56px; height: 42px; border-radius: 8px; object-fit: cover; background: var(--card2); display: block; }
+.xd-ph { margin: 0 0 12px; }
+.xd-ph img { width: 100%; height: auto; border-radius: var(--r); display: block; }
+.xd-ph figcaption { margin-top: 4px; }
