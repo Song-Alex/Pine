@@ -630,7 +630,7 @@
       <div class="fgroup"><h4>调制方法</h4><div class="chips">${chipSet('method', Object.keys(METHOD_ZH).map(m => [m, methodL(m)]))}</div></div>
       <div class="fgroup"><h4>酒精度 <small id="abvOut"></small></h4>
         <div class="chips" style="margin-bottom:8px">${chipSet('str', Object.entries(STR_L))}</div>
-        <div class="range"><span class="faint">最低</span><input type="range" id="abvMin" min="0" max="45" step="1" value="${F.abvMin}"><span class="faint">最高</span><input type="range" id="abvMax" min="0" max="45" step="1" value="${F.abvMax}"></div></div>
+        <div class="range"><span class="faint">最低</span><input type="range" id="abvMin" min="0" max="45" step="1" value="${F.abvMin}"></div><div class="range" style="margin-top:6px"><span class="faint">最高</span><input type="range" id="abvMax" min="0" max="45" step="1" value="${F.abvMax}"></div></div>
       <div class="fgroup"><h4>口味 <small>点一次“要”，再点一次“不要”</small></h4><div class="chips">${flavorChips}</div></div>
       <div class="fgroup"><h4>材料 / 水果 <small>包含或排除</small></h4>
         <label class="search">${ic('find')}<input id="ingQ" placeholder="输入材料，如 青柠、金巴利、薄荷"></label>
@@ -998,7 +998,7 @@
       const g = ING[x.i] || ING.other;
       const step = x.unit === 'ml' ? 2.5 : 1;
       return `<div class="lab-row"><button class="nm" data-act="lab-swap" data-k="${k}"><b>${esc(g.zh)} ${ic('swap', '').replace('<svg', '<svg style="width:13px;height:13px;vertical-align:-2px;color:var(--pine)"')}</b><small>${x.slot ? `<span class="slot-hint">${esc(x.slot)}</span> · ` : ''}${esc(x.raw && x.raw !== g.zh ? x.raw : CAT_L[g.cat])}</small></button>
-        <div class="amt"><button data-act="lab-amt" data-k="${k}" data-d="-${step}">−</button><input inputmode="decimal" data-lab-amt="${k}" value="${x.amt ?? ''}" placeholder="${x.unit === 'top' ? '加满' : '适量'}"><button data-act="lab-amt" data-k="${k}" data-d="${step}">+</button></div>
+        <div class="amt"><button data-act="lab-amt" data-k="${k}" data-d="-${step}">−</button><input inputmode="decimal" data-lab-amt="${k}" data-step="${x.unit === 'ml' ? 5 : x.unit === 'g' ? 1 : 1}" data-min="0" value="${x.amt ?? ''}" placeholder="${x.unit === 'top' ? '加满' : '适量'}"><button data-act="lab-amt" data-k="${k}" data-d="${step}">+</button></div>
         <select class="unit" data-lab-unit="${k}" style="background:none;border:0;width:46px">${['ml', 'dash', 'drop', 'bsp', 'tsp', 'g', 'pc', 'top'].map(u => `<option value="${u}" ${x.unit === u ? 'selected' : ''}>${{ ml: 'ml', dash: 'dash', drop: '滴', bsp: '吧勺', tsp: '茶匙', g: 'g', pc: '个', top: '加满' }[u]}</option>`).join('')}</select>
         <button class="del" data-act="lab-del" data-k="${k}">${ic('close')}</button></div>`;
     }).join('') : '<div class="empty" style="padding:20px">还没有材料，点“添加材料”开始</div>';
@@ -1694,6 +1694,76 @@
     if (t.dataset && t.dataset.set) { store.set[t.dataset.set] = t.checked; save(); if (location.hash.startsWith('#/bar')) render(); }
     if (t.id === 'importFile' && t.files[0]) importData(t.files[0]);
   });
+  // ---------- 滑杆微调：每个滑杆两侧自动加 −/+，按一下走一格，按住连续走 ----------
+  // 页面重画会换掉滑杆，所以记下能重新找到它的选择器（id 或第一个 data-* 属性）
+  function rangeSel(r) {
+    if (r.id) return '#' + CSS.escape(r.id);
+    const a = [...r.attributes].find(x => x.name.startsWith('data-') && !['data-rs', 'data-step', 'data-min', 'data-max'].includes(x.name));
+    if (a) return `input[${a.name}="${CSS.escape(a.value)}"]`;
+    if (r.name) return `input[name="${CSS.escape(r.name)}"]`;
+    return null;
+  }
+  function rangeStep(r, dir) {
+    // 滑杆用 step/min/max；文字输入框用 data-step/data-min/data-max
+    const R = r.type === 'range', st = parseFloat(R ? r.step : r.dataset.step) || 1;
+    const lo = parseFloat(R ? r.min : r.dataset.min), hi = parseFloat(R ? r.max : r.dataset.max);
+    const dec = (String(st).split('.')[1] || '').length, now = parseFloat(r.value);
+    // 空的输入框：从 data-start（没有就最小值，再没有就 0）开始
+    let v = isNaN(now) ? (r.dataset.start != null ? +r.dataset.start : isNaN(lo) ? 0 : lo) : +(now + dir * st).toFixed(dec);
+    if (!isNaN(lo)) v = Math.max(lo, v); if (!isNaN(hi)) v = Math.min(hi, v);
+    if (v === now) return false;
+    r.value = v;
+    r.dispatchEvent(new Event('input', { bubbles: true }));
+    r.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  }
+  function syncRangeBtns(w) {
+    const r = w.querySelector('input'); if (!r) return;
+    const R = r.type === 'range', v = parseFloat(r.value);
+    w.firstChild.disabled = isNaN(v) || v <= parseFloat(R ? r.min : r.dataset.min); w.lastChild.disabled = v >= parseFloat(R ? r.max : r.dataset.max);
+  }
+  function enhanceRange(r) {
+    if (r.dataset.rs || r.closest('.rstep')) return;
+    r.dataset.rs = 1;
+    const w = document.createElement('span'); w.className = r.type === 'range' ? 'rstep' : 'rstep num';
+    // 原来写在滑杆上的宽度/伸缩挪到外层，滑杆自己占满剩余空间
+    if (r.style.flex) { w.style.flex = r.style.flex; r.style.flex = ''; }
+    if (r.style.width) { w.style.width = r.style.width; r.style.width = ''; }
+    if (r.style.marginTop) { w.style.marginTop = r.style.marginTop; r.style.marginTop = ''; }
+    r.replaceWith(w);
+    const mk = (dir, t, lab) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'rs-b'; b.dataset.dir = dir; b.textContent = t; b.setAttribute('aria-label', lab); return b; };
+    w.append(mk(-1, '−', '减小'), r, mk(1, '+', '增大'));
+    syncRangeBtns(w);
+  }
+  (() => {
+    let hold = null;
+    const stop = () => { if (hold) { clearTimeout(hold.t); clearInterval(hold.i); hold = null; } };
+    const cur = h => (h.r.isConnected ? h.r : h.sel && document.querySelector(h.sel));
+    document.addEventListener('pointerdown', e => {
+      const b = e.target.closest('.rs-b'); if (!b || b.disabled) return;
+      e.preventDefault(); stop(); if (document.activeElement && document.activeElement.blur && b.parentElement.contains(document.activeElement)) document.activeElement.blur();
+      const r = b.parentElement.querySelector('input'), dir = +b.dataset.dir;
+      hold = { r, sel: rangeSel(r), dir };
+      rangeStep(r, dir);
+      if (navigator.vibrate) try { navigator.vibrate(5); } catch (_) {}
+      // 按住 0.4 秒后开始连续，越按越快
+      hold.t = setTimeout(() => {
+        let n = 0;
+        const tick = () => { const x = hold && cur(hold); if (!x || !rangeStep(x, dir)) return stop(); if (++n === 12 && hold) { clearInterval(hold.i); hold.i = setInterval(tick, 40); } };
+        if (hold) hold.i = setInterval(tick, 110);
+      }, 400);
+    });
+    ['pointerup', 'pointercancel', 'blur'].forEach(ev => addEventListener(ev, stop));
+    document.addEventListener('visibilitychange', stop);
+    // 键盘（Tab 到按钮后回车/空格）：click 的 detail 为 0
+    document.addEventListener('click', e => { const b = e.target.closest('.rs-b'); if (!b) return; e.preventDefault(); if (e.detail === 0) rangeStep(b.parentElement.querySelector('input'), +b.dataset.dir); });
+    document.addEventListener('input', e => { const w = e.target.closest && e.target.closest('.rstep'); w && syncRangeBtns(w); }, true);
+    const Q = 'input[type=range], input[data-step]';
+    const scan = n => { if (n.nodeType !== 1) return; if (n.matches(Q)) enhanceRange(n); else n.querySelectorAll(Q).forEach(enhanceRange); };
+    new MutationObserver(ms => { for (const m of ms) m.addedNodes.forEach(scan); }).observe(document.body, { childList: true, subtree: true });
+    scan(document.body);
+  })();
+
   document.addEventListener('input', e => {
     if (e.target.id === 'note') { const id = decodeURIComponent(location.hash.split('/r/')[1]); store.notes[id] = e.target.value; if (!e.target.value) delete store.notes[id]; clearTimeout(A._nt); A._nt = setTimeout(save, 400); }
   });

@@ -94,7 +94,7 @@ window.PINE_COFFEE_INIT = api => {
       ${m.summary ? `<div class="card"><p class="story" style="margin:0">${esc(m.summary)}</p>${m.principle ? `<p class="faint" style="margin:8px 0 0">原理：${esc(m.principle)}</p>` : ''}</div>` : ''}
       <div class="stats">${[['粉水比', p.ratio || `1:${b.ratio}`], ['水温', p.tempMin ? `${p.tempMin}${p.tempMax ? '–' + p.tempMax : ''}℃` : p.temp || '—'], ['研磨', p.grind || '—'], ['时间', p.timeSec ? toArr(p.timeSec).map(fmtSec).join('–') : p.time || '—']].map(([l, v]) => `<div class="stat"><b>${esc(String(v))}</b><span>${l}</span></div>`).join('')}</div>
       <div class="card"><h3>按你的量换算</h3>
-        <div class="row" style="gap:10px"><label class="grow">粉量 g<input class="txt" id="bDose" inputmode="decimal" value="${BREW.dose}"></label><label class="grow">粉水比 1:<input class="txt" id="bRatio" inputmode="decimal" value="${BREW.ratio}"></label></div>
+        <div class="row" style="gap:10px"><label class="grow">粉量 g<input class="txt" id="bDose" inputmode="decimal" data-step="0.5" data-min="1" value="${BREW.dose}"></label><label class="grow">粉水比 1:<input class="txt" id="bRatio" inputmode="decimal" value="${BREW.ratio}"></label></div>
         <input type="range" id="bRatioR" min="2" max="20" step="0.5" value="${BREW.ratio}" style="width:100%;accent-color:var(--gold);margin-top:10px">
         <p class="small" id="bOut" style="margin:6px 0 0"></p>
         ${S.beans.filter(x => !x.done).length ? `<label class="small faint" style="display:block;margin-top:8px">用哪支豆子<select class="txt" id="bBean"><option value="">（不指定）</option>${S.beans.filter(x => !x.done).map(x => `<option value="${x.id}" ${BREW.beanId === x.id ? 'selected' : ''}>${esc(x.name)}${x.roast ? `（烘焙第 ${days(x.roast)} 天）` : ''}</option>`).join('')}</select></label>` : ''}</div>
@@ -191,11 +191,11 @@ window.PINE_COFFEE_INIT = api => {
         <label>冲煮法<select class="txt" name="method">${METHODS.map(m => `<option value="${m.id}" ${m.id === v.method ? 'selected' : ''}>${esc(m.zh)}</option>`).join('')}<option value="custom" ${v.method === 'custom' ? 'selected' : ''}>其他</option></select></label>
         <label>日期<input class="txt" type="date" name="date" value="${esc(v.date)}"></label>
         <label class="span2">豆子<select class="txt" name="beanId"><option value="">（不指定）</option>${beans.map(b => `<option value="${b.id}" ${b.id === v.beanId ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
-        <label>粉量 g<input class="txt" name="dose" inputmode="decimal" value="${v.dose ?? ''}"></label>
-        <label>水量/液重 g<input class="txt" name="water" inputmode="decimal" value="${v.water ?? ''}"></label>
+        <label>粉量 g<input class="txt" name="dose" inputmode="decimal" data-step="0.5" data-min="0" data-start="15" value="${v.dose ?? ''}"></label>
+        <label>水量/液重 g<input class="txt" name="water" inputmode="decimal" data-step="5" data-min="0" data-start="240" value="${v.water ?? ''}"></label>
         <label>研磨<input class="txt" name="grind" value="${esc(v.grind || '')}" placeholder="刻度或描述"></label>
-        <label>水温 ℃<input class="txt" name="temp" inputmode="decimal" value="${v.temp ?? ''}"></label>
-        <label>时间 秒<input class="txt" name="time" inputmode="decimal" value="${v.time ?? ''}"></label>
+        <label>水温 ℃<input class="txt" name="temp" inputmode="decimal" data-step="1" data-min="0" data-max="100" data-start="92" value="${v.temp ?? ''}"></label>
+        <label>时间 秒<input class="txt" name="time" inputmode="decimal" data-step="5" data-min="0" data-start="150" value="${v.time ?? ''}"></label>
         <label>TDS %<input class="txt" name="tds" inputmode="decimal" value="${v.tds ?? ''}"></label>
         <label class="span2">风味<input class="txt" name="flavor" value="${esc(v.flavor || '')}" placeholder="如 柑橘、红茶、焦糖（可用风味轮挑）"></label>
         <label class="span2">下次调整<input class="txt" name="next" value="${esc(v.next || '')}" placeholder="如 研磨细一格"></label>
@@ -737,10 +737,10 @@ window.PINE_COFFEE_INIT = api => {
     });
     const presets = METHODS.map(m => [m.zh, baseOf(m).ratio]).filter(x => x[1]).slice(0, 12);
     return topbar('粉水比计算器') + `<div class="card"><div class="lgrid">
-      <label>粉量 g<input class="txt" id="rDose" inputmode="decimal" value="15"></label>
-      <label>比例 1:<input class="txt" id="rRatio" inputmode="decimal" value="16"></label>
-      <label>总水量 g<input class="txt" id="rWater" inputmode="decimal"></label>
-      <label>冰占比 %<input class="txt" id="rIce" inputmode="decimal" value="0" placeholder="冰手冲常见 30–40"></label></div>
+      <label>粉量 g<input class="txt" id="rDose" inputmode="decimal" data-step="0.5" data-min="1" value="15"></label>
+      <label>比例 1:<input class="txt" id="rRatio" inputmode="decimal" data-step="0.5" data-min="1" value="16"></label>
+      <label>总水量 g<input class="txt" id="rWater" inputmode="decimal" data-step="5" data-min="0" data-start="240"></label>
+      <label>冰占比 %<input class="txt" id="rIce" inputmode="decimal" data-step="5" data-min="0" data-max="80" value="0" placeholder="冰手冲常见 30–40"></label></div>
       <p id="rOut" style="margin:12px 0 0;color:var(--gold2)"></p><p class="faint small">改粉量或比例会算水量；改水量会反算比例。</p></div>
       <div class="card"><h3>各冲煮法常用比例</h3><div class="chips">${presets.map(([n, r]) => `<button class="chip sm" data-preset="${r}">${esc(n)} 1:${r}</button>`).join('')}</div></div>`;
   }, 'c-brew');
